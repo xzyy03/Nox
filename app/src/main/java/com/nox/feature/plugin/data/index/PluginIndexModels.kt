@@ -43,7 +43,14 @@ data class PluginIndexPlugin(
     val version: String? = null,
     @SerialName("min_app_version") val minAppVersion: String? = null,
     /** 直链托管的包地址；有值时不再查作者仓库的 Release。 */
-    @SerialName("package_url") val packageUrl: String? = null
+    @SerialName("package_url") val packageUrl: String? = null,
+    /**
+     * 累计下载/安装量。商店仓库的统计脚本定期写入，客户端只读展示。
+     *
+     * 索引里没这个字段时（旧索引或未统计的新插件）保持 null，界面不显示这一行，
+     * 而不是显示 0——0 看起来像「没人用过」。
+     */
+    val downloads: Long? = null
 )
 
 /**

@@ -75,6 +75,7 @@ import compose.icons.FeatherIcons
 import compose.icons.feathericons.Book
 import compose.icons.feathericons.ChevronRight
 import compose.icons.feathericons.CloudOff
+import compose.icons.feathericons.Download
 import compose.icons.feathericons.Github
 import compose.icons.feathericons.Globe
 import compose.icons.feathericons.Package
@@ -233,6 +234,19 @@ internal fun PluginStoreSection(
 @Composable
 private fun pluginVersionText(version: String?): String =
     version?.let { "v$it" } ?: stringResource(R.string.plugins_store_version_latest)
+
+/**
+ * 下载量文案：过千用 k、过百万用 M，否则原数字。
+ *
+ * 商店索引里的 downloads 是累计值，量级会跑到几千几万，
+ * 完整数字把右侧值列撑得太宽。
+ */
+private fun formatDownloadCount(count: Long): String = when {
+    count >= 1_000_000 -> String.format("%.1fM", count / 1_000_000.0)
+    count >= 1_000 -> String.format("%.1fk", count / 1_000.0)
+    else -> count.toString()
+}
+
 
 /**
  * 商店里的插件图标槽：索引带 logo 时加载远端图，否则退回内置图标。
@@ -429,6 +443,16 @@ internal fun PluginStoreDetailSection(
                 title = stringResource(R.string.plugins_store_detail_version),
                 trailing = { StoreInfoValue(pluginVersionText(latest.plugin.version)) }
             )
+            // 下载安装量：索引里没这个字段（旧索引或新插件尚未统计）时整行不显示，
+            // 而不是显示 0——0 看起来像「没人用过」。
+            latest.plugin.downloads?.let { downloads ->
+                SettingsDivider()
+                SettingsRow(
+                    icon = FeatherIcons.Download,
+                    title = stringResource(R.string.plugins_store_detail_downloads),
+                    trailing = { StoreInfoValue(formatDownloadCount(downloads)) }
+                )
+            }
             if (latest.plugin.tags.isNotEmpty()) {
                 SettingsDivider()
                 SettingsRow(

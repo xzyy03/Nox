@@ -52,7 +52,7 @@ data class SubAgentEvent(
  * 在子会话上启动 AI 工作流；子会话工作流结束时 ViewModel 再发 COMPLETED/FAILED，
  * 父会话据此注入后台通知（类比 terminal 的 notify=true 异步回调）。
  *
- * 同时维护活跃子代理会话 id 集合，供 TaskTool 查询并发上限（最多 5 个运行中）。
+ * 同时维护活跃子代理会话 id 集合，供 TaskTool 查询并发上限（默认 20 个运行中）。
  * 活跃集合与预留计数都在 [slotLock] 内更新：同一批工具并行执行时多个 task(create)
  * 会并发触达这里，读-改-写不持锁会丢更新（多占或漏占名额）。
  */
@@ -75,7 +75,7 @@ class SubAgentEventBus @Inject constructor() {
     val activeCount: Int get() = synchronized(slotLock) { _activeSubSessionIds.value.size + reservedSlots }
 
     /** 是否已达并发上限（含已预留未创建的）。 */
-    val isFull: Boolean get() = activeCount >= MAX_RUNNING
+    val isFull: Boolean get() = activeCount >= maxRunning
 
     /**
      * 为一次批量创建原子地占住 [count] 个并发名额：检查与占位在同一锁内完成，
@@ -86,7 +86,7 @@ class SubAgentEventBus @Inject constructor() {
         if (count <= 0) return true
         synchronized(slotLock) {
             val active = _activeSubSessionIds.value.size
-            if (active + reservedSlots + count > MAX_RUNNING) return false
+            if (active + reservedSlots + count > maxRunning) return false
             reservedSlots += count
             return true
         }
@@ -144,7 +144,37 @@ class SubAgentEventBus @Inject constructor() {
     companion object {
         private const val TAG = "SubAgentEventBus"
 
-        /** 同时运行的子代理上限。判定以此为准，工具层只引用不自己再写一份。 */
-        const val MAX_RUNNING = 5
+        /**
+         * 默认允许同时运行的子代理数。
+         *
+         * 原先固定 5 个，是担心并发 LLM 请求把内存/连接池拉爆；但实际使用时 5 个经常不够
+         * （一次并行探查 8 个模块就卡住）。改成可用 [setMaxRunning] 运行时调整，默认给 20。
+         */
+        const val DEFAULT_MAX_RUNNING = 20
+
+        /** 硬盘下限：至少允许 1 个，否则子代理功能彻底不可用。 */
+        const val MIN_MAX_RUNNING = 1
+
+        /**
+         * 同时运行的子代理上限。判定以此为准，工具层只引用不自己再写一份。
+         *
+         * 保持 const 供工具描述与错误文案引用默认值；实际判定读实例字段 [maxRunning]。
+         */
+        const val MAX_RUNNING = DEFAULT_MAX_RUNNING
+    }
+
+    /**
+     * 当前生效的并发上限。设置页可改，改完立即生效；未设置时为 [DEFAULT_MAX_RUNNING]。
+     */
+    @Volatile
+    var maxRunning: Int = DEFAULT_MAX_RUNNING
+        private set
+
+    /** 调整并发上限。低于 [MIN_MAX_RUNNING] 时夹到下限。 */
+    fun setMaxRunning(value: Int) {
+        val next = value.coerceAtLeast(MIN_MAX_RUNNING)
+        if (next == maxRunning) return
+        maxRunning = next
+        FileLogger.i(TAG, "子代理并发上限改为 $next")
     }
 }

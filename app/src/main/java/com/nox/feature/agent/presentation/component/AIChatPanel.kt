@@ -83,7 +83,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.Lifecycle
 import com.nox.R
 import com.nox.feature.settings.data.repository.ChatBubbleStyle
 import com.nox.core.theme.Spacing
@@ -805,6 +807,29 @@ fun AIChatPanel(
     }
     var pendingAttachments by remember { mutableStateOf<List<PendingUploadAttachment>>(emptyList()) }
     var uploadingCount by remember { mutableStateOf(0) }
+
+    // 消费外部分享进来的文件：ShareReceiverActivity 已把文件落盘并登记，这里转成输入框附件。
+    //
+    // 用 ON_RESUME 而不是 LaunchedEffect(Unit)：App 已在前台时，分享接收 Activity 用
+    // CLEAR_TOP 拉起 MainActivity 不会重建它，首帧那次 effect 早已跑完，只有回到前台
+    // 才能补上。每次 resume 都 drain 一次，没数据时是空操作（读一个不存在的文件）。
+    val shareContext = LocalContext.current.applicationContext
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        val shared = com.nox.feature.share.ShareInboxStore.drain(shareContext)
+        if (shared.isEmpty()) return@LifecycleEventEffect
+        pendingAttachments = pendingAttachments + shared.map { item ->
+            PendingUploadAttachment(
+                fileName = item.fileName,
+                // 分享进来的文件落在 App 私有目录，不在工作区里，容器内路径直接沿用本地路径，
+                // 让模型能看到一个真实存在的绝对路径。
+                containerPath = item.localPath,
+                localPath = item.localPath,
+                mimeType = item.mimeType,
+                sizeBytes = item.sizeBytes,
+                image = null
+            )
+        }
+    }
     var messageForMenu by remember { mutableStateOf<AgentUIMessage?>(null) }
     var editingMessage by remember { mutableStateOf<AgentUIMessage?>(null) }
     var queuedEditing by remember { mutableStateOf<QueuedRequest?>(null) }

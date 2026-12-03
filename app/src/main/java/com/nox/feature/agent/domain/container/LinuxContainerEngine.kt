@@ -352,12 +352,24 @@ class LinuxContainerEngine @Inject constructor(
         command: String,
         projectPath: String?,
         timeoutMs: Long,
-        unbounded: Boolean = false
+        unbounded: Boolean = false,
+        /**
+         * 只采 stdout，stderr 单独丢弃。
+         *
+         * 探测类命令（`echo $HOME`、读 /etc/os-release）必须开这个：PRoot 在 rootfs
+         * 缺失或 cwd 无效时会往 stderr 打 `proot warning: can't chdir(...)`，
+         * 合并流后 trim 会把警告当成命令结果。
+         */
+        stdoutOnly: Boolean = false
     ): ExecResult = withContext(Dispatchers.IO) {
         try {
             val effectiveTimeout = timeoutMs.coerceIn(1L, MAX_TIMEOUT_MS)
             FileLogger.d(TAG, "执行命令(同步) cwd=$projectPath timeout=${effectiveTimeout}ms: ${sanitizeCommandForLog(command)}")
-            val process = startContainerProcess(command, projectPath)
+            val process = startContainerProcess(command, projectPath, separateStderr = stdoutOnly)
+            // stdoutOnly 时 stderr 是独立管道，必须有人消费，否则缓冲区写满会把子进程堵死。
+            if (stdoutOnly) {
+                Thread { drainQuietly(process.errorStream) }.apply { isDaemon = true }.start()
+            }
             val timedOut = AtomicBoolean(false)
             val cancellationHook = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
                 if (cause is CancellationException && process.isAlive) {
@@ -459,7 +471,7 @@ class LinuxContainerEngine @Inject constructor(
      * 启动进程。rootfs/proot 安装就绪则用 PRoot 进入容器；
      * 否则回退到 Android 原生 shell（rootfs 缺失时的兜底）。
      */
-    private fun startContainerProcess(command: String, projectPath: String?): Process {
+    private fun startContainerProcess(command: String, projectPath: String?, separateStderr: Boolean = false): Process {
         val profile = currentProfile
         val useProot = containerInstaller.isInstalledFor(profile)
 
@@ -470,10 +482,26 @@ class LinuxContainerEngine @Inject constructor(
             buildNativeProcess(command, projectPath)
         }
 
-        // Redirect stderr to stdout so we capture everything in one stream
-        processBuilder.redirectErrorStream(true)
+        // 默认合并 stderr 到 stdout，一次读取拿到全部输出（普通命令的调用方也靠它提示错误）。
+        // 但探测类命令（查 $HOME、识别发行版）必须分离：PRoot 的警告走 stderr，
+        // 合并后会被 trim 成结果的一部分，把警告文本当成路径缓存下来。
+        processBuilder.redirectErrorStream(!separateStderr)
         processBuilder.redirectInput(STDIN_FROM_DEV_NULL)
         return processBuilder.start()
+    }
+
+    /**
+     * 丢弃式消费某个流，避免子进程因输出缓冲区写满而阻塞。
+     */
+    private fun drainQuietly(stream: java.io.InputStream) {
+        runCatching {
+            stream.use { input ->
+                val buf = ByteArray(8 * 1024)
+                while (input.read(buf) >= 0) {
+                    // 丢弃
+                }
+            }
+        }
     }
 
     /** 容器是否已安装就绪（按当前 profile）。 */
@@ -633,9 +661,22 @@ class LinuxContainerEngine @Inject constructor(
     /** 查容器内 $HOME 并缓存到 [com.nox.feature.workspace.domain.PathHomeResolver]，供各工具展开 ~。 */
     private suspend fun refreshContainerHome() {
         runCatching {
-            val result = execCaptured("echo \$HOME", projectPath = null, timeoutMs = 3000)
-            val home = result.output.trim().ifEmpty { null }
-            if (home != null) pathHomeResolver.containerHome = home
+            val result = execCaptured("echo \$HOME", projectPath = null, timeoutMs = 3000, stdoutOnly = true)
+            // 只接受「单行、以 / 开头、不含空白」的值：PRoot/tawcroot 的警告混进来的话
+            // 会变成 `proot warning: ...` 这种带空格和冒号的行，一律丢弃，保留上一次有效值。
+            val raw = result.output.trim()
+            val home = raw.takeIf {
+                result.exitCode == 0 && it.isNotBlank() && it.startsWith("/") &&
+                    !it.contains('\n') && !it.contains(' ') && !it.contains(':')
+            }
+            if (home != null) {
+                if (pathHomeResolver.containerHome != home) {
+                    FileLogger.i(TAG, "容器 \$HOME = $home")
+                }
+                pathHomeResolver.containerHome = home
+            } else {
+                FileLogger.w(TAG, "查容器 \$HOME 结果无效，保留上次值 ${pathHomeResolver.containerHome}: ${raw.take(120)}")
+            }
         }.onFailure { FileLogger.w(TAG, "查容器 \$HOME 失败", it) }
     }
 
@@ -650,9 +691,12 @@ class LinuxContainerEngine @Inject constructor(
             val result = execCaptured(
                 "if [ -f /etc/os-release ]; then . /etc/os-release 2>/dev/null; echo \"\$ID\"; fi",
                 projectPath = null,
-                timeoutMs = 3000
+                timeoutMs = 3000,
+                stdoutOnly = true
             )
-            val osId = result.output.trim().lowercase().ifBlank { null }
+            // 发行版 ID 是小写字母/数字/点，PRoot 警告（含空格冒号括号）会被这里的白名单挡掉。
+            val osId = result.output.trim().lowercase()
+                .takeIf { it.isNotBlank() && it.all { c -> c.isLetterOrDigit() || c == '.' || c == '_' || c == '-' } }
             if (osId != null && result.exitCode == 0) {
                 containerOsDetector.cacheOs(profile.id, osId)
                 FileLogger.i(TAG, "容器系统识别: ${profile.id} -> $osId")
@@ -857,6 +901,13 @@ class LinuxContainerEngine @Inject constructor(
             argv.add("$projectPath:/root/workspace")
             argv.add("-w")
             argv.add("/root/workspace")
+        } else {
+            // 没有项目上下文（探测 $HOME、识别发行版等）：显式指定容器内 /。
+            // 不给 -w 时 PRoot 会把宿主的 cwd 带进来，而宿主 cwd 往往已被删除
+            // （Android 清了缓存目录），于是每条命令都往 stderr 打
+            // `proot warning: can't chdir("/data/user/0/...") in the guest rootfs`。
+            argv.add("-w")
+            argv.add("/")
         }
 
         // 把 AI 配置目录绑定到容器内 /root/.nox（读写）：内含 skills/（load_skill 读到的指令常引用

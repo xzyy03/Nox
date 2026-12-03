@@ -40,6 +40,39 @@
             android:theme="@style/Theme.AICode.Splash"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- 接收系统分享的文件：不渲染 UI，收下文件落到暂存区后拉起 MainActivity。
+             不直接把 ACTION_SEND 挂在 MainActivity 上——三个 activity-alias 共用它，
+             会让分享面板里出现三条同名条目。 -->
+        <activity
+            android:name=".feature.share.ShareReceiverActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.AICode.Translucent">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <!-- 微信 / QQ 的「用其他应用打开」走的是 ACTION_VIEW，不是 ACTION_SEND。
+                 不注册这一条，这些 App 的列表里就看不到 Nox。
+                 file/content/特定的 file provider scheme 都要列，各家给的 uri 不统一。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+
         <!-- 启动图标切换：三个 activity-alias 共用 MainActivity，仅一个启用。
              切换由 AppIconSwitcher 用 setComponentEnabledSetting 完成，启用目标、禁用其余。 -->
         <activity-alias

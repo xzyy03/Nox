@@ -680,7 +680,9 @@ internal fun ChatInputBar(
                         }
                     }
                     UploadIconButton(
-                        enabled = !isBusy,
+                        // 生成中也能选附件：消息会进队列，附件先在输入区挂上，
+                        // 排队发送时一并带上。只锁输入框的发送语义，不锁附件选择。
+                        enabled = true,
                         icon = FeatherIcons.Plus,
                         contentDescription = stringResource(R.string.chat_add_attachment),
                         onClick = { showAttachmentSheet = true }
@@ -704,8 +706,8 @@ internal fun ChatInputBar(
 
     if (showAttachmentSheet) {
         AttachmentSheet(
-            canUploadFiles = canUploadFiles && !isBusy,
-            canUploadImages = canUploadImages && !isBusy,
+            canUploadFiles = canUploadFiles,
+            canUploadImages = canUploadImages,
             onUploadFile = {
                 showAttachmentSheet = false
                 onUploadFile()
