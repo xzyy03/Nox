@@ -117,20 +117,39 @@ class StreamableHttpTransport(
             .build()
     }
 
-    /** 从 SSE 流里取第一条 `data:` 负载（可能跨多行），拼成完整 JSON 文本。
-     * 多行 data 属于同一事件，按 SSE 规范以换行连接（JSON 允许空白，拼接后仍可解析）。 */
-    private fun extractSseJson(reader: java.io.BufferedReader?): String? {
+    /**
+     * 从 SSE 流里取第一条**非空**的 `data:` 负载（可能跨多行），拼成完整 JSON 文本。
+     *
+     * 多行 data 属于同一事件，按 SSE 规范以换行连接（JSON 允许空白，拼接后仍可解析）。
+     *
+     * 关键：`data:` 后什么都没有的帧是**心跳**，在 SSE 规范里合法，不能当响应体。
+     * 早先的写法对任何 `data:` 行都 append('\n')，空心跳会把缓冲区变成 "\n"（不再为空），
+     * 紧跟的空行于是命中「事件结束」分支，返回空串给 parseAndValidate，报 JSON EOF。
+     * 现在只把非空负载计入 data 长度，空心跳直接跳过，继续读到真正的事件为止。
+     */
+    // internal 而非 private：SSE 心跳帧的处理有独立单测覆盖（ExtractSseJsonTest），
+    // 这个函数的边界条件（空 data、纯心跳、多行 data）曾经出过问题且不容易在使用中复现。
+    internal fun extractSseJson(reader: java.io.BufferedReader?): String? {
         reader ?: return null
         val data = StringBuilder()
+        var payloadChars = 0
         var line = reader.readLine()
         while (line != null) {
             when {
-                line.startsWith("data:") -> data.append(line.removePrefix("data:").trim()).append('\n')
-                line.isBlank() && data.isNotEmpty() -> return data.toString().trimEnd('\n')
+                line.startsWith("data:") -> {
+                    val payload = line.removePrefix("data:").trim()
+                    if (payload.isNotEmpty()) {
+                        data.append(payload).append('\n')
+                        payloadChars += payload.length
+                    }
+                }
+                // 只有真正积累到负载时，空行才表示一个完整事件结束；
+                // 空心跳后面的空行要忽略，继续等下一个事件。
+                line.isBlank() && payloadChars > 0 -> return data.toString().trimEnd('\n')
             }
             line = reader.readLine()
         }
-        return data.takeIf { it.isNotEmpty() }?.toString()?.trimEnd('\n')
+        return data.takeIf { payloadChars > 0 }?.toString()?.trimEnd('\n')
     }
 
     private fun parseAndValidate(rawJson: String, expectedId: Long, method: String): JsonRpcResponse {
