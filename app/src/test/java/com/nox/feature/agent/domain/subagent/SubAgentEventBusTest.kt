@@ -91,13 +91,17 @@ class SubAgentEventBusTest {
     @Test
     fun reserve_countsAgainstLimitUntilSpawned() {
         val bus = SubAgentEventBus()
-        assertTrue(bus.tryReserveSlots(3))
+        val limit = bus.maxRunning
+        val first = limit / 2
+        assertTrue(bus.tryReserveSlots(first))
 
         // 预留未落地时 active 集合还是空，但计数必须把预留算进去，否则并行的创建会双双通过检查
         assertEquals(0, bus.activeSubSessionIds.value.size)
-        assertEquals(3, bus.activeCount)
-        assertFalse("3 预留 + 3 再要 > 5，应拒绝", bus.tryReserveSlots(3))
-        assertTrue("3 预留 + 2 再要 = 5，应允许", bus.tryReserveSlots(2))
+        assertEquals(first, bus.activeCount)
+        // 用量跟随实例上限计算，不写死数字：上限是可调的（默认 20），
+        // 断言固定成 3/2 这类常量时，一改上限就会变成误报。
+        assertFalse("已预留 + 超出剩余量应拒绝", bus.tryReserveSlots(limit - first + 1))
+        assertTrue("恰好填满剩余量应允许", bus.tryReserveSlots(limit - first))
     }
 
     @Test
