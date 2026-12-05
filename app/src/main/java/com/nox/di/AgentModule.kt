@@ -93,6 +93,7 @@ import com.nox.feature.agent.domain.session.MessagePersistenceUseCase
 import com.nox.feature.agent.domain.session.SessionUseCase
 import com.nox.feature.agent.domain.tool.mcp.ManageMcpTool
 import com.nox.feature.agent.domain.tool.memory.MemoryTool
+import com.nox.feature.agent.domain.tool.provider.ProviderTool
 import com.nox.feature.agent.domain.tool.mode.PlanApprovalManager
 import com.nox.feature.agent.domain.tool.goal.GoalStatusTool
 import com.nox.feature.agent.domain.tool.search.WebFetchTool
@@ -390,6 +391,7 @@ object AgentModule {
         goalStatusTool: GoalStatusTool,
         todoTool: TodoTool,
         memoryTool: MemoryTool,
+        providerTool: ProviderTool,
         taskTool: TaskTool,
         messageParentTool: MessageParentTool,
         browserTool: BrowserTool,
@@ -417,6 +419,7 @@ object AgentModule {
             register("goalStatus", goalStatusTool)
             register("todo", todoTool)
             register("memory", memoryTool)
+            register("provider", providerTool)
             register("task", taskTool)
             register("messageParent", messageParentTool)
             register("browser", browserTool)

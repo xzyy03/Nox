@@ -185,7 +185,12 @@ class RepoDataFetcher(
         private const val CACHE_DIR_NAME = "repo_data_cache"
 
         const val DEFAULT_OWNER = "jieapi"
-        const val DEFAULT_REPO = "nox"
+        /**
+         * 上游仓库名。曾写成 `nox`，但 `jieapi/nox` 不存在（404），
+         * 导致目录快照永远拉不到，模型上下文/输出上限退回 128K/64K 默认值。
+         * 已与上游确认正确仓库为 `jieapi/aicode`。
+         */
+        const val DEFAULT_REPO = "aicode"
         const val DEFAULT_BRANCH = "main"
 
         /** 默认缓存 12 小时 */
