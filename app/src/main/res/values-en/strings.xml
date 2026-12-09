@@ -496,6 +496,7 @@
     <string name="log_show_last_lines">Showing last %1$s/%2$s lines</string>
     <string name="log_show_lines">Showing %1$s lines</string>
     <string name="log_copy">Copy</string>
+    <string name="log_share">Share</string>
     <string name="log_copied">Copied</string>
     <string name="log_clear_filter">Clear filter</string>
     <string name="log_copy_menu_title">Copy Log</string>

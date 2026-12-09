@@ -95,6 +95,7 @@ import compose.icons.feathericons.ChevronDown
 import compose.icons.feathericons.ChevronRight
 import compose.icons.feathericons.ChevronUp
 import compose.icons.feathericons.Copy
+import compose.icons.feathericons.Share2
 import compose.icons.feathericons.Cpu
 import compose.icons.feathericons.FileText
 import compose.icons.feathericons.MessageSquare
@@ -125,7 +126,8 @@ internal fun LogSection(
     onClearMcpFilter: () -> Unit,
     onLoadEarlier: () -> Unit,
     onLoadAiDetail: (Int) -> Unit,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    onShareAllLogs: () -> Unit
 ) {
     var showFileSheet by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
@@ -288,6 +290,7 @@ internal fun LogSection(
                     text = copyPayload,
                     enabled = copyPayload.isNotEmpty()
                 )
+                CompactShareButton(onClick = onShareAllLogs)
             }
 
             // ── 4. 圆角卡片日志视口 ──
@@ -653,6 +656,36 @@ private fun RemovableFilterChip(
                     .clip(CircleShape)
                     .clickable(onClick = onClear)
                     .padding(2.dp)
+            )
+        }
+    }
+}
+
+/** 把全部应用日志、AI 会话日志与崩溃追踪打包成 zip 分享出去，供用户/开发者排查问题。 */
+@Composable
+private fun CompactShareButton(onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(Radius.pill),
+        color = MaterialTheme.semanticColors.cardSurface,
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = FeatherIcons.Share2,
+                contentDescription = stringResource(R.string.log_share),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(13.dp)
+            )
+            Text(
+                text = stringResource(R.string.log_share),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
             )
         }
     }

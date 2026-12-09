@@ -10,6 +10,7 @@ import com.nox.feature.agent.presentation.AgentAttachment
 import com.nox.feature.workspace.domain.FileAccessProvider
 import com.nox.feature.workspace.domain.WorkspacePathMapper
 import java.io.File
+import java.io.IOException
 import java.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -194,7 +195,12 @@ internal suspend fun copyUriToWorkspace(
     val sizeBytes: Long
     val image: AgentImage?
     if (includeImageData) {
-        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        // 部分 OEM（ColorOS/OxygenOS 等）的 Photo Picker 会在 uri 授权失效后才被读取，
+        // openInputStream 直接抛 FileNotFoundException("open failed: ENOENT")，
+        // 而旧写法只判 null，异常会冒到上层变成看不懂的系统文案。这里统一转成可读提示。
+        val bytes = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        }.getOrElse { throw IOException(unreadableFileMessage(context), it) }
             ?: error(unreadableFileMessage(context))
         if (bytes.size > MAX_IMAGE_SOURCE_BYTES) error(imageLimitError(context, MAX_IMAGE_SOURCE_BYTES))
         val scaled = ImageDownscaler.downscale(bytes, mimeType)
@@ -208,9 +214,12 @@ internal suspend fun copyUriToWorkspace(
         )
     } else {
         // 普通附件流式落盘：不再整份读进内存，于是文件多大都不会顶爆堆
-        sizeBytes = context.contentResolver.openInputStream(uri)?.use { input ->
-            fileAccess.writeStream(containerPath, input, overwrite = true)
-        } ?: error(unreadableFileMessage(context))
+        sizeBytes = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                fileAccess.writeStream(containerPath, input, overwrite = true)
+            }
+        }.getOrElse { throw IOException(unreadableFileMessage(context), it) }
+            ?: error(unreadableFileMessage(context))
         image = null
     }
 
@@ -228,17 +237,23 @@ internal suspend fun copyUriToWorkspace(
 }
 
 private fun Context.displayName(uri: Uri): String {
-    return contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-        val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-        if (index >= 0 && cursor.moveToFirst()) cursor.getString(index).orEmpty() else ""
-    }.orEmpty()
+    return runCatching {
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (index >= 0 && cursor.moveToFirst()) cursor.getString(index).orEmpty() else ""
+        }.orEmpty()
+    }.getOrDefault("")
 }
 
 private fun Context.contentSize(uri: Uri): Long? {
-    return contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
-        val index = cursor.getColumnIndex(OpenableColumns.SIZE)
-        if (index >= 0 && cursor.moveToFirst() && !cursor.isNull(index)) cursor.getLong(index) else null
-    }
+    // query 在某些 provider 上会抛（授权失效、cursor 列缺失等），
+    // 这里只是「能拿到就拦超大图」的优化，拿不到就当未知，不该阻断上传。
+    return runCatching {
+        contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+            val index = cursor.getColumnIndex(OpenableColumns.SIZE)
+            if (index >= 0 && cursor.moveToFirst() && !cursor.isNull(index)) cursor.getLong(index) else null
+        }
+    }.getOrNull()
 }
 
 private fun sanitizeUploadFileName(name: String): String {
@@ -261,6 +276,48 @@ private fun uniqueUploadName(fileAccess: FileAccessProvider, dir: String, fileNa
         index += 1
     }
     return "$stem-$index$extension"
+}
+
+/**
+ * 把已落盘到 App 私有目录的分享文件搬进容器可见的工作区。
+ *
+ * 分享接收只能先存进 `filesDir/share_inbox/`（外部 uri 授权很快就失效），
+ * 但那是宿主 App 的私有目录——容器里根本没有 `/data/user/0/...` 这个前缀，
+ * 直接把宿主路径当 containerPath 写进消息文本，模型会报「文件不存在」。
+ *
+ * 和图片/附件上传走同一套落盘逻辑（写 [WorkspacePathMapper.CONTAINER_ROOT] 下的
+ * `.nox/attachments`，该目录被 bind 进容器），模型才能真正读到。
+ * 搬完删除暂存区的原文件，避免占双份空间。
+ */
+internal fun importSharedFileToWorkspace(
+    source: File,
+    fileName: String,
+    fileAccess: FileAccessProvider,
+    fallbackMimeType: String
+): UploadedWorkspaceFile? {
+    if (!source.exists() || source.length() <= 0L) return null
+    val attachmentsDir = "${WorkspacePathMapper.CONTAINER_ROOT}/.nox/attachments"
+    val safeName = sanitizeUploadFileName(fileName)
+    val finalName = uniqueUploadName(fileAccess, attachmentsDir, safeName)
+    val containerPath = "$attachmentsDir/$finalName"
+    val mimeType = fallbackMimeType.ifBlank { "application/octet-stream" }
+
+    return runCatching {
+        source.inputStream().use { input ->
+            fileAccess.writeStream(containerPath, input, overwrite = true)
+        }
+        val localFile = fileAccess.copyToLocal(containerPath)
+        val size = localFile.length().takeIf { it > 0L } ?: source.length()
+        source.delete()
+        UploadedWorkspaceFile(
+            fileName = finalName,
+            containerPath = containerPath,
+            localPath = localFile.absolutePath,
+            mimeType = mimeType,
+            sizeBytes = size,
+            image = null
+        )
+    }.getOrNull()
 }
 
 private fun resolveImageMimeType(context: Context, uri: Uri, fileName: String): String {

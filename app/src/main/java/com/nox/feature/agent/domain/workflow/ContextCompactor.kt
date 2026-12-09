@@ -191,7 +191,14 @@ class ContextCompactor @Inject constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            FileLogger.e(TAG, "压缩上下文失败，保留原历史", e)
+            // 带上模型与预算上下文：单看「压缩失败」无法区分是摘要调用被上游拒绝、
+            // 摘要被截断，还是预算算出了负数。用户反馈只给截图时这些字段是唯一线索。
+            FileLogger.e(
+                TAG,
+                "压缩上下文失败，保留原历史 | model=${aiProvider.model} " +
+                    "provider=${aiProvider.providerId} reason=${e.message ?: e.javaClass.simpleName}",
+                e
+            )
             onEvent(AgentEvent.CompactionFailed(e.message ?: e.javaClass.simpleName))
             return unchanged
         } finally {

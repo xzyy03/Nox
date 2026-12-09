@@ -814,20 +814,32 @@ fun AIChatPanel(
     // CLEAR_TOP 拉起 MainActivity 不会重建它，首帧那次 effect 早已跑完，只有回到前台
     // 才能补上。每次 resume 都 drain 一次，没数据时是空操作（读一个不存在的文件）。
     val shareContext = LocalContext.current.applicationContext
+    val shareScope = rememberCoroutineScope()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         val shared = com.nox.feature.share.ShareInboxStore.drain(shareContext)
         if (shared.isEmpty()) return@LifecycleEventEffect
-        pendingAttachments = pendingAttachments + shared.map { item ->
-            PendingUploadAttachment(
-                fileName = item.fileName,
-                // 分享进来的文件落在 App 私有目录，不在工作区里，容器内路径直接沿用本地路径，
-                // 让模型能看到一个真实存在的绝对路径。
-                containerPath = item.localPath,
-                localPath = item.localPath,
-                mimeType = item.mimeType,
-                sizeBytes = item.sizeBytes,
-                image = null
-            )
+        shareScope.launch {
+            val imported = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                shared.mapNotNull { item ->
+                    importSharedFileToWorkspace(
+                        source = File(item.localPath),
+                        fileName = item.fileName,
+                        fileAccess = viewModel.fileAccess,
+                        fallbackMimeType = item.mimeType
+                    )
+                }
+            }
+            if (imported.isEmpty()) return@launch
+            pendingAttachments = pendingAttachments + imported.map { uploaded ->
+                PendingUploadAttachment(
+                    fileName = uploaded.fileName,
+                    containerPath = uploaded.containerPath,
+                    localPath = uploaded.localPath,
+                    mimeType = uploaded.mimeType,
+                    sizeBytes = uploaded.sizeBytes,
+                    image = uploaded.image
+                )
+            }
         }
     }
     var messageForMenu by remember { mutableStateOf<AgentUIMessage?>(null) }
@@ -1188,7 +1200,20 @@ fun AIChatPanel(
         }
     }
     fun takePhoto() {
+        // 先把空文件建出来：TakePicture 的契约是「调用方提供已存在的可写目标」，
+        // 大多数系统相机会自己创建，但部分 OEM（ColorOS/OxygenOS 等）的相机直接 open 目标 uri，
+        // 文件不存在就弹 "open failed: ENOENT (No such file or directory)"。
+        // 同时保证 cacheDir 存在：部分 ROM 的清理工具会把整个 cache 目录删掉。
         val photoFile = File(context.cacheDir, "camera_${System.currentTimeMillis()}.jpg")
+        val prepared = runCatching {
+            photoFile.parentFile?.mkdirs()
+            if (!photoFile.exists()) photoFile.createNewFile()
+            photoFile.length() == 0L
+        }.getOrDefault(false)
+        if (!prepared) {
+            Toast.makeText(context, context.getString(R.string.chat_camera_file_failed), Toast.LENGTH_SHORT).show()
+            return
+        }
         val uri = runCatching {
             androidx.core.content.FileProvider.getUriForFile(
                 context,
@@ -1197,6 +1222,7 @@ fun AIChatPanel(
             )
         }.getOrNull()
         if (uri == null) {
+            runCatching { photoFile.delete() }
             Toast.makeText(context, context.getString(R.string.chat_camera_file_failed), Toast.LENGTH_SHORT).show()
             return
         }

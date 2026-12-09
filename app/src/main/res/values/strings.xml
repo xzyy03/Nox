@@ -507,6 +507,7 @@
     <string name="log_show_last_lines">显示最后 %1$s/%2$s 行</string>
     <string name="log_show_lines">显示 %1$s 行</string>
     <string name="log_copy">复制</string>
+    <string name="log_share">分享</string>
     <string name="log_copied">已复制</string>
     <string name="log_clear_filter">清除筛选</string>
     <string name="log_copy_menu_title">复制日志</string>

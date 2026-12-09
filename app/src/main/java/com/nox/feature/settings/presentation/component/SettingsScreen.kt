@@ -1513,7 +1513,21 @@ fun SettingsScreen(
                     onClearMcpFilter = { viewModel.refreshLogs(filterServerName = null) },
                     onLoadEarlier = { viewModel.loadEarlierLogs() },
                     onLoadAiDetail = { viewModel.loadAiBlockDetail(it) },
-                    onRefresh = { viewModel.refreshLogs(silent = true) }
+                    onRefresh = { viewModel.refreshLogs(silent = true) },
+                    onShareAllLogs = {
+                        viewModel.prepareShareAllLogs(
+                            onReady = { intent ->
+                                runCatching {
+                                    context.startActivity(Intent.createChooser(intent, context.getString(R.string.log_share)))
+                                }.onFailure {
+                                    android.widget.Toast.makeText(context, context.getString(R.string.log_share_failed, it.message.orEmpty()), android.widget.Toast.LENGTH_LONG).show()
+                                }
+                            },
+                            onError = { msg ->
+                                android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+                            }
+                        )
+                    }
                 )
                 SettingsSection.Permissions -> PermissionsSection(
                     projectName = currentProjectName,
