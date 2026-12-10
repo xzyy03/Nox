@@ -112,17 +112,13 @@ android {
         //      保活需换 specialUse。
         // 代价：不能上 Google Play。
         targetSdk = 28
-        versionCode = 46
-        versionName = "1.0.45"
+        versionCode = 47
+        versionName = "1.0.46"
 
-        // 插件上传暂存区令牌：由 local.properties 的 PLUGIN_INBOX_TOKEN 提供。
-        // 不写进源码，避免明文凭据随仓库分发；本机没有配置时留空，上传会提示未配置。
-        val inboxToken = runCatching {
-            Properties().apply {
-                rootProject.file("local.properties").inputStream().use { load(it) }
-            }.getProperty("PLUGIN_INBOX_TOKEN").orEmpty()
-        }.getOrDefault("")
-        buildConfigField("String", "PLUGIN_INBOX_TOKEN", "\"$inboxToken\"")
+        // 插件上传功能已移除。原实现把暂存区写入令牌经 local.properties 打进了
+        // BuildConfig，任何人反编译 APK 都能拿到并往暂存区推代码——2026-12-10
+        // 的删库事件就是这么发生的（攻击者在暂存区推工作流，取得 STORE_TOKEN）。
+        // 现在不再注入任何令牌，App 侧也没有上传路径。
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

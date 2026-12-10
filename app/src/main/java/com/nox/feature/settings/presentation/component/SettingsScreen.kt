@@ -482,68 +482,6 @@ fun SettingsScreen(
     ) { uri ->
         if (uri != null) pluginsViewModel.import(uri)
     }
-    // 发布到插件商店：地址内置，用户只需选包；这里只留进度与结果状态。
-    val publishUploader = remember {
-        dagger.hilt.android.EntryPointAccessors.fromApplication(
-            context.applicationContext,
-            com.nox.feature.settings.presentation.component.PluginUploadEntryPoint::class.java
-        ).pluginStoreUploader()
-    }
-    val publishPrep = remember {
-        dagger.hilt.android.EntryPointAccessors.fromApplication(
-            context.applicationContext,
-            com.nox.feature.settings.presentation.component.PluginUploadEntryPoint::class.java
-        ).publishPrep()
-    }
-    var showPluginPublishDialog by remember { mutableStateOf(false) }
-    var publishing by remember { mutableStateOf(false) }
-    var publishResult by remember { mutableStateOf("") }
-
-    val publishLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            showPluginPublishDialog = true
-            publishing = true
-            publishResult = "正在读取插件包…"
-            scope.launch {
-                // 先解析包内清单并回显：让用户确认「包确实选上了、要发的是哪个插件」，
-                // 再决定是否真的上传。
-                val prepared = runCatching {
-                    val cache = java.io.File(context.cacheDir, "publish").apply { mkdirs() }
-                    val target = java.io.File(cache, "plugin-${System.currentTimeMillis()}.zip")
-                    context.contentResolver.openInputStream(uri)?.use { input ->
-                        target.outputStream().use { output -> input.copyTo(output) }
-                    } ?: error("读取插件包失败")
-                    target to publishPrep.readMeta(target).getOrThrow()
-                }
-
-                val (file, meta) = prepared.getOrElse {
-                    publishing = false
-                    publishResult = "无法读取插件包：${it.message}"
-                    return@launch
-                }
-                publishResult = "正在上传：${meta.name} v${meta.version}（${meta.id}）"
-
-                if (!publishUploader.isConfigured()) {
-                    publishing = false
-                    publishResult = "这个版本还没有接入提交服务，暂时无法上传。"
-                    return@launch
-                }
-
-                val outcome = runCatching { publishUploader.upload(file, meta) }.getOrNull()
-                publishing = false
-                publishResult = when {
-                    outcome == null -> "上传失败"
-                    outcome.ok -> buildString {
-                        append(outcome.message)
-                        outcome.detailUrl?.let { append("\n审核 PR：").append(it) }
-                    }
-                    else -> outcome.message
-                }
-            }
-        }
-    }
     val pluginLanguageTag = com.nox.feature.plugin.presentation.currentLanguageTag()
     var activePluginPage by remember {
         mutableStateOf<com.nox.feature.plugin.domain.PluginPage?>(null)
@@ -960,17 +898,6 @@ fun SettingsScreen(
                                 Icon(
                                     FeatherIcons.Settings,
                                     contentDescription = stringResource(R.string.plugins_settings_title),
-                                    tint = MaterialTheme.colorScheme.onBackground,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                            IconButton(onClick = {
-                                publishResult = "选择要上传的插件包（.zip）"
-                                showPluginPublishDialog = true
-                            }) {
-                                Icon(
-                                    FeatherIcons.Upload,
-                                    contentDescription = "上传到插件商店",
                                     tint = MaterialTheme.colorScheme.onBackground,
                                     modifier = Modifier.size(22.dp)
                                 )
@@ -1917,26 +1844,6 @@ fun SettingsScreen(
             dismissButton = {
                 TextButton(onClick = { devProjectToDelete = null }) {
                     Text(stringResource(R.string.common_cancel))
-                }
-            }
-        )
-    }
-
-    if (showPluginPublishDialog) {
-        com.nox.feature.plugin.presentation.PluginPublishStatusDialog(
-            busy = publishing,
-            statusText = publishResult,
-            onDismiss = {
-                showPluginPublishDialog = false
-                publishResult = ""
-            },
-            onPickPackage = if (publishing) {
-                null
-            } else {
-                {
-                    publishLauncher.launch(
-                        arrayOf("application/zip", "application/octet-stream")
-                    )
                 }
             }
         )

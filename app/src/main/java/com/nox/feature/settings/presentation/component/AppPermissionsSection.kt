@@ -595,11 +595,3 @@ private fun NetworkGuideSheet(onDismiss: () -> Unit) {
 interface PhoneControlEntryPoint {
     fun phoneControlManager(): com.nox.feature.device.PhoneControlManager
 }
-
-/** 插件上传需要仓库写权限的令牌与上传器；设置页用它，避免把令牌塞进插件 ViewModel。 */
-@dagger.hilt.EntryPoint
-@dagger.hilt.InstallIn(dagger.hilt.components.SingletonComponent::class)
-interface PluginUploadEntryPoint {
-    fun pluginStoreUploader(): com.nox.feature.plugin.data.PluginStoreUploader
-    fun publishPrep(): com.nox.feature.plugin.data.PluginPublishPrep
-}
