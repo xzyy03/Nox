@@ -1,0 +1,69 @@
+name: Backup all repos to GitCode
+
+# 把所有仓库镜像到 GitCode，作为异地备份。
+#
+# 2026-12-10 的删库事件说明：备份和源放在同一个平台等于没有备份——
+# 一份带 delete_repo 的凭据就能把两边一起抹掉。这里刻意做了权限分离：
+#
+#   GH_BACKUP_TOKEN  : GitHub fine-grained，**只读**（Contents: Read）。
+#                      即使泄露也只能读，删不了任何仓库。
+#   GITCODE_TOKEN    : GitCode 访问令牌，只能写 GitCode 的备份仓库。
+#                      拿到它也动不了 GitHub。
+#
+# 攻击者要同时搞到两套不同平台的凭据才能毁掉备份，这比把两者放在
+# 同一个 GitHub 账号下（同一套 repo scope 就够）难得多。
+#
+# 备份形式：每个仓库单独一个 GitCode 仓库（{repo} 同名），完整 mirror
+# 推送（所有分支 + tag）。GitCode 侧只读不写，不要在那边改代码。
+
+on:
+  schedule:
+    # 每天 UTC 18:00（北京时间 02:00）跑一次，避开备份窗口的高峰
+    - cron: "0 18 * * *"
+  workflow_dispatch:
+    inputs:
+      repos:
+        description: "只备份指定仓库，逗号分隔。留空表示全部。"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup-all-repos
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout (for scripts)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          sparse-checkout: |
+            scripts
+          sparse-checkout-cone-mode: false
+
+      - name: Mirror every repo to GitCode
+        env:
+          GH_BACKUP_TOKEN: ${{ secrets.GH_BACKUP_TOKEN }}
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+          GITCODE_OWNER: ${{ vars.GITCODE_OWNER }}
+          ONLY_REPOS: ${{ inputs.repos }}
+          SOURCE_OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${GH_BACKUP_TOKEN:-}" ]]; then
+            echo "::error::未配置 GH_BACKUP_TOKEN（GitHub 只读令牌）"
+            exit 1
+          fi
+          if [[ -z "${GITCODE_TOKEN:-}" ]]; then
+            echo "::error::未配置 GITCODE_TOKEN（GitCode 写入令牌）"
+            exit 1
+          fi
+          owner="${GITCODE_OWNER:-m0_75261714}"
+          echo "备份目标: gitcode.com/${owner}/"
+          python3 scripts/backup_repos.py
+          echo "✓ 全部完成"
