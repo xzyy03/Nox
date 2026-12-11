@@ -452,6 +452,7 @@ fun SettingsScreen(
     val plugins by pluginsViewModel.plugins.collectAsStateWithLifecycle()
     val pluginsLoaded by pluginsViewModel.loaded.collectAsStateWithLifecycle()
     val pluginsRefreshing by pluginsViewModel.refreshing.collectAsStateWithLifecycle()
+    val pluginRuntimeStatus by pluginsViewModel.runtimeStatus.collectAsStateWithLifecycle()
     val pluginDependencyStates by pluginsViewModel.dependencyStates.collectAsStateWithLifecycle()
     val shizukuGrantedPluginIds by pluginsViewModel.shizukuGrantedPluginIds.collectAsStateWithLifecycle()
     val overlayGrantedPluginIds by pluginsViewModel.overlayGrantedPluginIds.collectAsStateWithLifecycle()
@@ -894,6 +895,11 @@ fun SettingsScreen(
                             }
                         }
                         SettingsSection.Plugins -> {
+                            // 运行时状态胶囊：显示容器是否就绪，点开可看支持的运行时与说明。
+                            com.nox.feature.plugin.presentation.PluginRuntimeStatusAction(
+                                status = pluginRuntimeStatus,
+                                onRefresh = pluginsViewModel::refreshRuntimeStatus
+                            )
                             IconButton(onClick = { showPluginSettingsSheet = true }) {
                                 Icon(
                                     FeatherIcons.Settings,

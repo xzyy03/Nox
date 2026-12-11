@@ -112,8 +112,8 @@ android {
         //      保活需换 specialUse。
         // 代价：不能上 Google Play。
         targetSdk = 28
-        versionCode = 47
-        versionName = "1.0.46"
+        versionCode = 48
+        versionName = "1.0.47"
 
         // 插件上传功能已移除。原实现把暂存区写入令牌经 local.properties 打进了
         // BuildConfig，任何人反编译 APK 都能拿到并往暂存区推代码——2026-12-10

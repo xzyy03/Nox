@@ -2173,4 +2173,16 @@
     <string name="session_mgmt_tag_remote_connected">Remote · Connected</string>
     <string name="session_mgmt_tag_remote_offline">Remote / Offline</string>
     <string name="session_mgmt_view_content">View Messages</string>
+    <string name="plugins_runtime_status_ready">Ready</string>
+    <string name="plugins_runtime_status_uninitialized">Uninitialized</string>
+    <string name="plugins_runtime_status_not_installed">Not installed</string>
+    <string name="plugins_runtime_status_checking">Checking</string>
+    <string name="plugins_runtime_support_title">Runtime support</string>
+    <string name="plugins_runtime_support_node">Node.js</string>
+    <string name="plugins_runtime_support_python">Python</string>
+    <string name="plugins_runtime_current_title">Current status</string>
+    <string name="plugins_runtime_hint_ready">The plugin runtime is ready. Plugin processes start in the container when needed.</string>
+    <string name="plugins_runtime_hint_uninitialized">The container is installed, but its base environment is not ready. Open the terminal to finish initialization, or run nox to install the required runtimes.</string>
+    <string name="plugins_runtime_hint_not_installed">The container is not installed. Open the terminal to install and initialize it first.</string>
+    <string name="plugins_runtime_hint_checking">Checking the plugin runtime environment…</string>
 </resources>

@@ -25,10 +25,13 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.CircularProgressIndicator
 import android.widget.Toast
 import androidx.compose.material3.Button
@@ -57,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -64,6 +68,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -71,6 +76,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nox.R
 import com.nox.core.theme.Spacing
+import com.nox.core.theme.Radius
 import com.nox.core.theme.semanticColors
 import com.nox.core.util.FileLogger
 import com.nox.core.ui.AdaptiveModalBottomSheet
@@ -81,6 +87,7 @@ import com.nox.core.ui.FloatingTabItem
 import com.nox.core.ui.SegmentedTabs
 import com.nox.feature.agent.domain.shizuku.ShizukuState
 import com.nox.feature.plugin.data.index.PluginIndexDefaults
+import com.nox.feature.plugin.runtime.PluginRuntimeStatus
 import com.nox.feature.plugin.domain.InstalledPlugin
 import com.nox.feature.plugin.domain.PluginContent
 import com.nox.feature.plugin.domain.PluginIcon
@@ -105,6 +112,7 @@ import compose.icons.feathericons.Trash2
 import compose.icons.feathericons.ChevronRight
 import compose.icons.feathericons.Cloud
 import compose.icons.feathericons.Code
+import compose.icons.feathericons.ChevronDown
 import compose.icons.feathericons.Github
 import compose.icons.feathericons.Monitor
 import compose.icons.feathericons.Package
@@ -348,6 +356,178 @@ private fun PluginStorePage(
         onOpenDetail = onOpenDetail,
         viewModel = viewModel
     )
+}
+
+/**
+ * 插件页顶栏的运行时状态入口：胶囊显示当前容器状态，点开查看支持的运行时与状态说明。
+ *
+ * 插件进程跑在本地容器里，因此状态按运行容器的 rootfs 与初始化标记判定，而不是跟随
+ * 当前执行后端——远程模式下插件仍在手机端执行。
+ */
+@Composable
+internal fun PluginRuntimeStatusAction(status: PluginRuntimeStatus?, onRefresh: () -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    val accent = pluginRuntimeStatusColor(status)
+
+    Box {
+        Row(
+            modifier = Modifier
+                .padding(end = Spacing.xs)
+                .clip(RoundedCornerShape(Radius.pill))
+                .background(accent.copy(alpha = 0.12f))
+                .clickable {
+                    onRefresh()
+                    expanded = true
+                }
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = FeatherIcons.Terminal,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(13.dp)
+            )
+            Spacer(modifier = Modifier.width(5.dp))
+            Text(
+                text = pluginRuntimeStatusLabel(status),
+                style = MaterialTheme.typography.labelMedium,
+                color = accent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 132.dp)
+            )
+            Spacer(modifier = Modifier.width(2.dp))
+            Icon(
+                imageVector = FeatherIcons.ChevronDown,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(14.dp)
+            )
+        }
+
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            // Material3 默认 4dp 圆角，在 miuix 风格里显得太方；用大一号的圆角贴合整体。
+            shape = RoundedCornerShape(Radius.lg)
+        ) {
+            PluginRuntimeStatusMenu(status)
+        }
+    }
+}
+
+/**
+ * 运行时状态面板。
+ *
+ * 用列布局而不是 MenuItem：要分「支持的运行时」与「当前状态」两段，还要一句说明，
+ * 走默认的菜单项样式会排得很散，这里自绘更紧凑。
+ */
+@Composable
+private fun PluginRuntimeStatusMenu(status: PluginRuntimeStatus?) {
+    val accent = pluginRuntimeStatusColor(status)
+    Column(
+        modifier = Modifier
+            .width(244.dp)
+            .padding(vertical = Spacing.xs)
+    ) {
+        PluginRuntimeMenuLabel(stringResource(R.string.plugins_runtime_support_title))
+        PluginRuntimeSupportRow(FeatherIcons.Code, stringResource(R.string.plugins_runtime_support_node))
+        PluginRuntimeSupportRow(FeatherIcons.Terminal, stringResource(R.string.plugins_runtime_support_python))
+        SettingsDivider()
+        Spacer(modifier = Modifier.height(Spacing.xs))
+        PluginRuntimeMenuLabel(stringResource(R.string.plugins_runtime_current_title))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.md, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .background(accent, CircleShape)
+            )
+            Spacer(modifier = Modifier.width(Spacing.sm))
+            Text(
+                text = pluginRuntimeStatusLabel(status),
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                color = accent
+            )
+        }
+        Text(
+            text = pluginRuntimeStatusHint(status),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = Spacing.md)
+        )
+    }
+}
+
+@Composable
+private fun PluginRuntimeMenuLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.semanticColors.subtleText,
+        modifier = Modifier.padding(horizontal = Spacing.md, vertical = Spacing.xs)
+    )
+}
+
+@Composable
+private fun PluginRuntimeSupportRow(icon: ImageVector, name: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Spacing.md, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(24.dp)
+                .background(
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = RoundedCornerShape(Radius.sm)
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(14.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(Spacing.sm))
+        Text(
+            text = name,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
+
+@Composable
+private fun pluginRuntimeStatusLabel(status: PluginRuntimeStatus?): String = when (status) {
+    PluginRuntimeStatus.READY -> stringResource(R.string.plugins_runtime_status_ready)
+    PluginRuntimeStatus.NOT_INITIALIZED -> stringResource(R.string.plugins_runtime_status_uninitialized)
+    PluginRuntimeStatus.NOT_INSTALLED -> stringResource(R.string.plugins_runtime_status_not_installed)
+    null -> stringResource(R.string.plugins_runtime_status_checking)
+}
+
+@Composable
+private fun pluginRuntimeStatusHint(status: PluginRuntimeStatus?): String = when (status) {
+    PluginRuntimeStatus.READY -> stringResource(R.string.plugins_runtime_hint_ready)
+    PluginRuntimeStatus.NOT_INITIALIZED -> stringResource(R.string.plugins_runtime_hint_uninitialized)
+    PluginRuntimeStatus.NOT_INSTALLED -> stringResource(R.string.plugins_runtime_hint_not_installed)
+    null -> stringResource(R.string.plugins_runtime_hint_checking)
+}
+
+@Composable
+private fun pluginRuntimeStatusColor(status: PluginRuntimeStatus?): Color = when (status) {
+    PluginRuntimeStatus.READY -> MaterialTheme.semanticColors.success
+    PluginRuntimeStatus.NOT_INITIALIZED -> MaterialTheme.semanticColors.warning
+    PluginRuntimeStatus.NOT_INSTALLED, null -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 
 /** 列表搜索无结果时的共用占位。 */

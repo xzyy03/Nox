@@ -46,6 +46,13 @@ import kotlinx.serialization.json.put
  * 请求复用 [PluginHostPaths]，与页面桥的文件限制保持一致。
  */
 @Singleton
+/** 插件运行时容器的环境状态：未安装、已安装但未初始化、已就绪。 */
+enum class PluginRuntimeStatus {
+    NOT_INSTALLED,
+    NOT_INITIALIZED,
+    READY
+}
+
 class PluginRuntimeManager @Inject constructor(
     private val pluginManager: PluginManager,
     private val installer: ContainerInstaller,
@@ -563,6 +570,21 @@ class PluginRuntimeManager @Inject constructor(
             "PLUGIN_RUNTIME_MISSING",
             "插件需要 $program，当前容器里没有。请打开终端执行：$hint，完成后重试。"
         )
+    }
+
+    /**
+     * 当前插件运行时容器的环境状态。
+     *
+     * 插件进程始终跑在本地容器（SSH 模式下也是手机端），因此按 [runtimeProfile]
+     * 判定，而不跟随当前执行后端：远程模式下用远端状态会得出错误的结论。
+     */
+    suspend fun runtimeStatus(): PluginRuntimeStatus {
+        val profile = runtimeProfile()
+        return when {
+            !installer.isInstalledFor(profile) -> PluginRuntimeStatus.NOT_INSTALLED
+            !engine.isProvisionedFor(profile) -> PluginRuntimeStatus.NOT_INITIALIZED
+            else -> PluginRuntimeStatus.READY
+        }
     }
 
     /**

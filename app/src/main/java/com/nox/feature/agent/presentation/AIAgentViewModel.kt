@@ -84,6 +84,8 @@ import com.nox.feature.agent.domain.tool.mode.PlanApprovalManager
 import com.nox.feature.agent.domain.tool.mode.PlanApprovalRequest
 import com.nox.feature.agent.domain.tool.question.AskUserQuestionManager
 import com.nox.feature.agent.domain.tool.question.UserQuestionAnswer
+import com.nox.feature.agent.domain.session.AgentChatRequest
+import com.nox.feature.agent.domain.session.AgentChatRequestBus
 import com.nox.feature.agent.domain.session.SessionUseCase
 import com.nox.feature.agent.domain.session.MessagePersistenceUseCase
 import kotlinx.coroutines.flow.Flow
@@ -176,6 +178,7 @@ class AIAgentViewModel @Inject constructor(
     private val agentApprovalNotificationManager: AgentApprovalNotificationManager,
     private val subAgentEventBus: SubAgentEventBus,
     private val agentNotificationCenter: AgentNotificationCenter,
+    private val agentChatRequestBus: AgentChatRequestBus,
     private val agentDefinitionRepository: AgentDefinitionRepository,
     private val todoItemDao: TodoItemDao,
     val fileAccess: FileAccessProvider,
@@ -362,6 +365,19 @@ class AIAgentViewModel @Inject constructor(
         } else {
             _inputDrafts.value = _inputDrafts.value + (id to text)
             editor.putString(id, text)
+        }
+        editor.apply()
+    }
+
+    /** 写入指定会话的草稿；与 [updateInputDraft] 的区别是作用于给定会话而非当前会话。 */
+    private fun writeDraft(sessionId: String, text: String) {
+        val editor = draftPrefs.edit()
+        if (text.isEmpty()) {
+            _inputDrafts.value = _inputDrafts.value - sessionId
+            editor.remove(sessionId)
+        } else {
+            _inputDrafts.value = _inputDrafts.value + (sessionId to text)
+            editor.putString(sessionId, text)
         }
         editor.apply()
     }
@@ -1325,6 +1341,10 @@ class AIAgentViewModel @Inject constructor(
 
     private companion object {
         const val TAG = "AIAgentViewModel"
+
+        /** 插件聊天总线的消费者标识；同一时刻只有一个聊天页 ViewModel 在消费。 */
+        const val CHAT_REQUEST_CONSUMER_ID = "chat-view-model"
+
         const val AGENT_COMPLETE_CHANNEL = "agent_complete"
         const val AGENT_COMPLETE_NOTIFICATION_ID = 100
 
@@ -1356,6 +1376,23 @@ class AIAgentViewModel @Inject constructor(
     }
 
     init {
+        // 插件聊天总线：必须在聊天页 ViewModel 存活期间挂上消费者，否则
+        // PluginChatService.submit 会因 isAttached=false 一律返回 CHAT_UI_UNAVAILABLE。
+        //
+        // 只在这里消费而不另起执行链路，是因为启动 AI 轮次需要工具授权、运行状态、
+        // 通知与排队逻辑，这些都在本 ViewModel 里；绕开它们会破坏既有边界。
+        // ViewModel 销毁时自动 detach，未处理请求由总线丢弃。
+        viewModelScope.launch {
+            agentChatRequestBus.attach(CHAT_REQUEST_CONSUMER_ID)
+            try {
+                while (true) {
+                    handlePluginChatRequest(agentChatRequestBus.receive())
+                }
+            } finally {
+                agentChatRequestBus.detach(CHAT_REQUEST_CONSUMER_ID)
+            }
+        }
+
         // 冷启动收尾：上次进程被杀时残留的「执行中」工具回填为「已中断」。在后台执行，不阻塞首屏与会话展示。
         viewModelScope.launch(Dispatchers.IO) {
             sessionUseCase.initColdStartCleanup()
@@ -2529,6 +2566,43 @@ class AIAgentViewModel @Inject constructor(
      * 主动打断当前会话正在运行的 agent：取消协程（会一并取消挂起的网络请求与容器命令进程），
      * 并把「执行中」的工具占位行收尾为「已停止」，避免悬挂的 spinner 与孤儿记录。
      */
+    /**
+     * 处理插件经 [AgentChatRequestBus] 发来的会话操作。
+     *
+     * 插件能自己建会话、读消息，但启动 AI 轮次必须走这里：工具授权、运行状态、
+     * 通知与排队逻辑都在本 ViewModel，另起一条执行链会绕过这些边界。
+     * 各分支只做「转成普通用户操作」这一件事，不引入插件专属的执行路径。
+     */
+    private suspend fun handlePluginChatRequest(request: AgentChatRequest) {
+        when (request) {
+            is AgentChatRequest.Send -> {
+                // 直接带上请求里的 workspacePath，而不是先 setWorkspace：
+                // 后者会连带清空搜索、重置展开状态，把用户在界面上的当前工作区切走。
+                // targetSessionId 已经定位到具体会话，projectRoot 只用于工具执行上下文。
+                enqueueAgentRequest(
+                    request = request.text,
+                    modelRequest = request.text,
+                    projectRoot = request.workspacePath,
+                    targetSessionId = request.sessionId
+                )
+            }
+
+            is AgentChatRequest.Stop -> stopAgentSession(request.sessionId)
+
+            is AgentChatRequest.Select -> _currentSessionId.value = request.sessionId
+
+            is AgentChatRequest.SetDraft -> {
+                // 直接写到目标会话的草稿，不切 _currentSessionId：切换会话会把用户
+                // 正在看的对话换掉，插件填一句话不该有这个副作用。
+                val target = request.sessionId ?: _currentSessionId.value ?: return
+                val current = _inputDrafts.value[target].orEmpty()
+                writeDraft(target, if (request.append && current.isNotBlank()) current + request.text else request.text)
+            }
+
+            is AgentChatRequest.Delete -> deleteSession(request.sessionId)
+        }
+    }
+
     fun stopAgent() {
         val sessionId = _currentSessionId.value ?: return
         stopAgentSession(sessionId)

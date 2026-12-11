@@ -45,6 +45,7 @@ import com.nox.feature.plugin.runtime.PluginEventBus
 import com.nox.feature.plugin.runtime.PluginHookDispatcher
 import com.nox.feature.plugin.runtime.PluginProviderRegistrar
 import com.nox.feature.plugin.runtime.PluginRuntimeManager
+import com.nox.feature.plugin.runtime.PluginRuntimeStatus
 import com.nox.feature.plugin.runtime.PluginShizukuRunner
 import com.nox.feature.plugin.runtime.PluginTerminalRunner
 import com.nox.feature.plugin.runtime.PluginTipManager
@@ -251,11 +252,27 @@ class PluginsViewModel @Inject constructor(
     private val _refreshing = MutableStateFlow(false)
     val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
 
+    /** 插件运行时容器状态；null 表示还在查询。顶栏胶囊据此显示「已就绪」等文案。 */
+    private val _runtimeStatus = MutableStateFlow<PluginRuntimeStatus?>(null)
+    val runtimeStatus: StateFlow<PluginRuntimeStatus?> = _runtimeStatus.asStateFlow()
+    private var runtimeStatusJob: Job? = null
+
+    /** 重新查询运行时状态。顶栏胶囊点开时调用，避免只看进入页面那一刻的快照。 */
+    fun refreshRuntimeStatus() {
+        runtimeStatusJob?.cancel()
+        runtimeStatusJob = viewModelScope.launch(Dispatchers.IO) {
+            runCatching { pluginRuntimeManager.runtimeStatus() }
+                .onSuccess { _runtimeStatus.value = it }
+        }
+    }
+
     private var devWatcherJob: Job? = null
     private val devLastLoaded = mutableMapOf<String, Long>()
 
     init {
         viewModelScope.launch(Dispatchers.IO) { manager.ensureLoaded() }
+        // 进页面先取一次，顶栏胶囊不用等用户点开才有内容。
+        refreshRuntimeStatus()
         viewModelScope.launch {
             devSettingsRepository.enabled.collect { enabled ->
                 _devMode.value = enabled
