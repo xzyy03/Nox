@@ -63,6 +63,8 @@ import kotlinx.serialization.json.put
  * 桥只由宿主注入到已启用插件的页面；消息可能来自 WebMessageListener 回调或兼容回退的
  * JavaBridge 线程，处理统一切到 IO，不能在这里直接操作 UI。
  */
+private const val MAX_PENDING_EVENTS = 32
+
 class PluginWebBridge(
     private val context: Context,
     private val page: PluginPage,
@@ -108,6 +110,17 @@ class PluginWebBridge(
     @Volatile private var overlayActive = false
     @Volatile private var visible = false
     @Volatile private var closed = false
+
+    /**
+     * 页面尚未执行到 aicode.js 时收到的事件先攒在这里。
+     *
+     * 事件由宿主动推送（文件变化、生命周期、浮层消息），但页面的 aicode.js 要等
+     * 自己的 <script> 跑完才定义 window.__aicodeEvent。这段空窗里直接调用会报
+     * "window.__aicodeEvent is not a function"，事件也随之丢掉，插件只能手动刷新。
+     * 页面就绪后把攒下的事件按序补发一次。
+     */
+    private val pendingEvents = ArrayDeque<JsonObject>()
+    @Volatile private var pageReady = false
     @Volatile private var contextKey = environment.contextKey()
     private val fileSubscriptions = PluginFileSubscriptions(
         scope = scope,
@@ -252,12 +265,52 @@ class PluginWebBridge(
         val payload = event["payload"] as? JsonObject
         val key = (payload?.get("contextKey") as? JsonPrimitive)?.contentOrNull
         val contextual = (event["name"] as? JsonPrimitive)?.contentOrNull in setOf("fs.changed", "ui.lifecycle")
-        val script = "window.__aicodeEvent(${jsString(event.toString())})"
         mainHandler.post {
-            if (isAuthorized() && (!contextual || key == null || key == environment.contextKey())) {
-                runCatching { post(script) }
+            if (!isAuthorized()) return@post
+            if (contextual && key != null && key != environment.contextKey()) return@post
+            if (!pageReady) {
+                // 只留最近的若干条：状态类事件是覆盖式的，攒太多没意义。
+                if (pendingEvents.size >= MAX_PENDING_EVENTS) pendingEvents.removeFirst()
+                pendingEvents.addLast(event)
+                return@post
+            }
+            deliverEvent(event)
+        }
+    }
+
+    /**
+     * 页面就绪（aicode.js 已执行）：标记状态并补发攒下的事件。
+     *
+     * 挂在 WebView 的 onPageFinished 之后由页面的就绪回调调用。重复调用是安全的，
+     * 补发只做一次。
+     */
+    fun markPageReady() {
+        mainHandler.post {
+            val wasReady = pageReady
+            pageReady = true
+            if (wasReady) return@post
+            while (pendingEvents.isNotEmpty()) {
+                deliverEvent(pendingEvents.removeFirst())
             }
         }
+    }
+
+    /**
+     * 页面开始新一轮加载：aicode.js 会随文档一起消失。
+     *
+     * 不重置的话，新页面在脚本执行前收到事件仍会报 "is not a function"；
+     * 攒下的事件会在新页面就绪后补发。
+     */
+    fun onPageLoadStarted() {
+        mainHandler.post {
+            pageReady = false
+            pendingEvents.clear()
+        }
+    }
+
+    private fun deliverEvent(event: JsonObject) {
+        val script = "window.__aicodeEvent(${jsString(event.toString())})"
+        runCatching { post(script) }
     }
 
     /**

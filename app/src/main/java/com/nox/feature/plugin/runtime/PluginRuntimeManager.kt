@@ -38,6 +38,13 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
+/** 插件运行时容器的环境状态：未安装、已安装但未初始化、已就绪。 */
+enum class PluginRuntimeStatus {
+    NOT_INSTALLED,
+    NOT_INITIALIZED,
+    READY
+}
+
 /**
  * 插件运行时的宿主门面：按插件版本管理容器内进程，把工具/hook 调用转成 JSON-RPC。
  *
@@ -46,13 +53,6 @@ import kotlinx.serialization.json.put
  * 请求复用 [PluginHostPaths]，与页面桥的文件限制保持一致。
  */
 @Singleton
-/** 插件运行时容器的环境状态：未安装、已安装但未初始化、已就绪。 */
-enum class PluginRuntimeStatus {
-    NOT_INSTALLED,
-    NOT_INITIALIZED,
-    READY
-}
-
 class PluginRuntimeManager @Inject constructor(
     private val pluginManager: PluginManager,
     private val installer: ContainerInstaller,
@@ -187,6 +187,9 @@ class PluginRuntimeManager @Inject constructor(
             entry.resident = runtime.resident
             return entry
         }
+        // 一个插件任意时刻只允许一份进程：版本升级后旧版本的 resident 进程不会自己
+        // 退出，留着就会和新进程抢同一个本地端口（网关类插件实测过自占自）。
+        closeOtherVersions(pluginId, version)
         val profile = runtimeProfile()
         engine.notReadyHintFor(profile)?.let {
             throw PluginProcessException("PLUGIN_RUNTIME_UNAVAILABLE", it)
@@ -227,12 +230,27 @@ class PluginRuntimeManager @Inject constructor(
         )
         val entry = Entry(pluginId, key, transport, System.currentTimeMillis(), runtime.resident)
         createdEntry = entry
-        val existing = synchronized(processes) { processes.putIfAbsent(key, entry) }
-        if (existing != null) {
-            transport.close()
-            return existing
+        // 同一插件的不同版本并发创建时，putIfAbsent 只按键去重，两把不同的键都能写进去，
+        // 于是留下两份进程抢端口。这里在锁内再确认一次：同插件已有别的版本就先让位，
+        // 后到的那个进程直接关掉，复用已在表里的那一份。
+        val winner = synchronized(processes) {
+            val samePlugin = processes.entries.firstOrNull { it.value.pluginId == pluginId }
+            when {
+                samePlugin != null -> {
+                    samePlugin.value.resident = samePlugin.value.resident || runtime.resident
+                    samePlugin.value
+                }
+                else -> {
+                    processes[key] = entry
+                    entry
+                }
+            }
         }
-        return entry
+        if (winner !== entry) {
+            // 让位：关掉刚起的这份，复用已在运行的那一份。
+            transport.close()
+        }
+        return winner
     }
 
     private suspend fun hostRequest(

@@ -58,7 +58,11 @@ internal object PluginWebViewCache {
         pages[pageKey]?.let { it.loadingUrl == url && it.bridge?.isActive != false } == true
 
     fun markLoading(pageKey: String, url: String) {
-        pages[pageKey]?.loadingUrl = url
+        pages[pageKey]?.let { entry ->
+            entry.loadingUrl = url
+            // 新文档会覆盖当前页面，aicode.js 随之失效，桥要重新等就绪信号。
+            entry.bridge?.onPageLoadStarted()
+        }
     }
 
     fun clearLoading(pageKey: String) {

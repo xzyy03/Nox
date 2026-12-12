@@ -109,6 +109,13 @@ fun PluginWebPanelScreen(
                 failed = false
                 PluginWebViewCache.markLoaded(page.cacheKey, pageUrl, view)
                 view.evaluateJavascript(PluginThemeTokens.applyScript(currentVariables), null)
+                // onPageFinished 只表示文档加载完，aicode.js 是否已执行由这个探针确认：
+                // 确认后再放行攒下的宿主事件，避免页面空窗期收到 "is not a function"。
+                view.evaluateJavascript("typeof window.__aicodeEvent === 'function'") { result ->
+                    if (result == "true") {
+                        PluginWebViewCache.takeBridge(page.cacheKey)?.markPageReady()
+                    }
+                }
             },
             onMainFrameError = { failed = true }
         )).also { PluginWebViewCache.put(page.cacheKey, it) }
