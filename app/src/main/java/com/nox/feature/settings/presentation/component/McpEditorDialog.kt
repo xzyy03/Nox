@@ -126,7 +126,7 @@ fun McpServerEditDialog(
 
     var toolSearchQuery by remember { mutableStateOf("") }
 
-    // 名称会拼进 `mcp__<名称>__<工具名>` 送给模型，必须符合 function-calling 命名规范。
+    // 名称是展示名（可含中文）；工具命名空间用 slug，由 McpServerConfig.slugify 现算。
     val nameError = name.isNotBlank() && !McpServerConfig.isValidName(name)
 
     val canSave = name.isNotBlank() && !nameError && if (isStdio) command.isNotBlank() else url.isNotBlank()
@@ -135,6 +135,9 @@ fun McpServerEditDialog(
         if (isStdio) {
             McpServerConfig(
                 name = name.trim(),
+                // 保留原有 slug：它决定工具名 mcp__<slug>__<tool>，重算会让已授权的
+                // 「始终允许」记录与模型侧看到的工具名对不上。
+                slug = initial?.slug,
                 command = command.trim(),
                 args = argsList.map { it.trim() }.filter { it.isNotEmpty() },
                 env = envList
@@ -147,6 +150,7 @@ fun McpServerEditDialog(
         } else {
             McpServerConfig(
                 name = name.trim(),
+                slug = initial?.slug,
                 url = url.trim(),
                 headers = headers
                     .map { it.first.trim() to it.second }

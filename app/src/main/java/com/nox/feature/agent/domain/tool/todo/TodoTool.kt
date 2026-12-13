@@ -135,10 +135,10 @@ class TodoTool @Inject constructor(
         val total = items.size
         val completed = items.count { it.status == "COMPLETED" }
 
-        return ToolResult.Success(JsonObject(mapOf(
-            "total" to JsonPrimitive(total),
-            "completed" to JsonPrimitive(completed),
-            "items" to JsonArray(
+        val payload = buildMap {
+            put("total", JsonPrimitive(total))
+            put("completed", JsonPrimitive(completed))
+            put("items", JsonArray(
                 items.map { entity ->
                     JsonObject(mapOf(
                         "id" to JsonPrimitive(entity.id),
@@ -149,8 +149,27 @@ class TodoTool @Inject constructor(
                         "order" to JsonPrimitive(entity.order)
                     ))
                 }
-            )
-        )))
+            ))
+            // 每轮把「下一步该做什么」随结果一起喂回去：界面上的进度条只在 todo 被调用时
+            // 刷新，模型若只在开头建一次清单，用户会一直看到 0/N。把提醒放在工具结果里，
+            // 比写进系统提示词更贴近下一个决策点。
+            reminderFor(items, completed, total)?.let { put("next", JsonPrimitive(it)) }
+        }
+        return ToolResult.Success(JsonObject(payload))
+    }
+
+    /** 给模型的下一条行动提示；清单已清空或全部完成时不需要。 */
+    private fun reminderFor(items: List<TodoItemEntity>, completed: Int, total: Int): String? {
+        if (total == 0) return null
+        if (completed == total) {
+            return "全部条目已完成。任务收尾时用 todo(items=[]) 清空清单。"
+        }
+        val running = items.firstOrNull { it.status == "IN_PROGRESS" }
+        return if (running != null) {
+            "当前进行中：「${running.subject}」。做完这一项就立刻再次调用 todo，把它标为 completed 并把下一项标为 in_progress。"
+        } else {
+            "还有 ${total - completed} 项未完成。开工某一项时先调 todo 把它标为 in_progress。"
+        }
     }
 
     private fun parseTodoDraft(element: JsonElement, index: Int): TodoDraft? {

@@ -158,7 +158,11 @@ class McpManager @Inject constructor(
                     authorizationProvider = { oauthManager.cachedToken(cfg.name) }
                 )
             }
-            val client = McpClient(serverName = cfg.name, transport = transport)
+            val client = McpClient(
+                serverName = cfg.name,
+                serverSlug = cfg.effectiveSlug,
+                transport = transport
+            )
             client.connect()
 
             val tools = client.tools.map { McpTool(client, it) }

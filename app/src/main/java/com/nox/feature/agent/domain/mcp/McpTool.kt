@@ -61,7 +61,7 @@ class McpTool(
     /** server 上的原始工具名，tools/call 必须用它。 */
     val remoteName: String = descriptor.name
 
-    override val name: String = buildNamespacedName(client.serverName, descriptor.name)
+    override val name: String = buildNamespacedName(client.serverSlug, descriptor.name)
 
     override val description: String =
         descriptor.description ?: "MCP 工具 ${descriptor.name}（来自 ${client.serverName}）"

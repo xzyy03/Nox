@@ -33,7 +33,7 @@
     <string name="tool_vision_default_single">请描述图片中的关键信息，包括可辨认的文字、元素和布局。不清楚的内容请注明。</string>
     <string name="tool_vision_default_multiple">请按顺序描述这 %1$d 张图片中的关键信息，再比较它们的相同点与差异。不清楚的内容请注明。</string>
     <string name="tool_mcp_stdio_added">已添加本地 MCP 服务「%2$s」（%1$s）。配置将在下一次会话生效；所需运行时需另行安装。</string>
-    <string name="tool_mcp_invalid_name">MCP 服务器名称只能包含 ASCII 字母、数字、下划线和连字符，当前为：%1$s。</string>
+    <string name="tool_mcp_invalid_name">MCP 服务器名称不能为空，也不能包含换行等控制字符，当前为：%1$s。</string>
     <string name="tool_memory_saved">已保存记忆「%1$s」（%2$s）。后续会话可看到摘要，需要正文时用 read 读取。</string>
     <string name="tool_subagent_message_delivered">消息已投递。运行中的子代理会尽快收到，已结束的会继续处理消息。</string>
     <string name="tool_subagent_plan_readonly_warning">当前为 PLAN（计划）模式：子代理继承只读权限，文件修改与命令执行会被模式拦截。如确需实施，请先申请退出 PLAN 再派发。</string>
@@ -1349,8 +1349,8 @@
     <string name="mcp_scope_project">项目</string>
     <string name="mcp_basic_settings">基础设置</string>
     <string name="mcp_enabled">是否启用</string>
-    <string name="mcp_name_hint">例如：fetch、github、gitlab</string>
-    <string name="mcp_name_invalid">名称只能包含字母、数字、下划线和连字符</string>
+    <string name="mcp_name_hint">例如：抓取工具、GitHub、我的服务</string>
+    <string name="mcp_name_invalid">名称不能为空，也不能包含换行等控制字符</string>
     <string name="mcp_transport_type">传输类型</string>
     <string name="mcp_remote_http">远程 HTTP</string>
     <string name="mcp_local_stdio">本地 stdio</string>

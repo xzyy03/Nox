@@ -33,7 +33,7 @@
     <string name="tool_vision_default_single">Describe the key information in the image, including legible text, elements, and layout. Note anything unclear.</string>
     <string name="tool_vision_default_multiple">Describe the key information in each of these %1$d images in order, then compare their similarities and differences. Note anything unclear.</string>
     <string name="tool_mcp_stdio_added">Added local MCP server %2$s (%1$s). The configuration takes effect in the next session; install any required runtime separately.</string>
-    <string name="tool_mcp_invalid_name">MCP server names may contain only ASCII letters, digits, underscores, and hyphens. Current value: %1$s.</string>
+    <string name="tool_mcp_invalid_name">MCP server names cannot be empty or contain control characters such as newlines. Current value: %1$s.</string>
     <string name="tool_memory_saved">Saved memory “%1$s” (%2$s). Its summary will be available in later sessions; use read for the full text.</string>
     <string name="tool_subagent_message_delivered">Message delivered. A running subagent will receive it shortly; an idle subagent will resume to process it.</string>
     <string name="tool_subagent_plan_readonly_warning">PLAN mode is active: subagents inherit read-only permissions, so file edits and commands will be blocked. If implementation is needed, request to exit PLAN before delegating.</string>
@@ -1320,8 +1320,8 @@
     <string name="mcp_scope_project">Project</string>
     <string name="mcp_basic_settings">Basic Settings</string>
     <string name="mcp_enabled">Enabled</string>
-    <string name="mcp_name_hint">e.g. fetch, github, gitlab</string>
-    <string name="mcp_name_invalid">Name can only contain letters, digits, underscores, and hyphens</string>
+    <string name="mcp_name_hint">e.g. Fetcher, GitHub, My Server</string>
+    <string name="mcp_name_invalid">Name cannot be empty or contain control characters such as newlines</string>
     <string name="mcp_transport_type">Transport Type</string>
     <string name="mcp_remote_http">Remote HTTP</string>
     <string name="mcp_local_stdio">Local stdio</string>

@@ -19,6 +19,14 @@ import kotlinx.serialization.json.putJsonObject
  */
 class McpClient(
     val serverName: String,
+    /**
+     * 工具命名空间用的 ASCII 标识，由 [McpServerConfig.effectiveSlug] 提供。
+     *
+     * [serverName] 可以是中文（展示与日志用），但工具名必须符合
+     * function-calling 的 `^[a-zA-Z0-9_-]{1,64}$`，两者因此分开。
+     * 默认回退到 [serverName]，兼容只给名字的旧调用点。
+     */
+    val serverSlug: String = serverName,
     private val transport: McpTransport,
     private val json: Json = Json { ignoreUnknownKeys = true }
 ) {
