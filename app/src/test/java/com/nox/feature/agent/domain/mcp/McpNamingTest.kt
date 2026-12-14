@@ -35,11 +35,43 @@ class McpNamingTest {
     }
 
     @Test
-    fun serverNameValidation_rejectsNonAscii() {
+    fun serverNameValidation_acceptsAnyDisplayName() {
+        // 展示名可以含中文和空格；只有空白名与控制字符不行。
+        // 工具命名空间用的是 slug，不是这个名字。
         assertTrue(McpServerConfig.isValidName("github"))
         assertTrue(McpServerConfig.isValidName("my-server_1"))
-        assertFalse(McpServerConfig.isValidName("淘宝"))
-        assertFalse(McpServerConfig.isValidName("my server"))
+        assertTrue(McpServerConfig.isValidName("淘宝"))
+        assertTrue(McpServerConfig.isValidName("my server"))
         assertFalse(McpServerConfig.isValidName(""))
+        assertFalse(McpServerConfig.isValidName("   "))
+        assertFalse(McpServerConfig.isValidName("bad\nname"))
+    }
+
+    @Test
+    fun slugify_makesFunctionCallingSafeNamespace() {
+        // 中文没有通用音译，整段会塌成下划线，靠哈希后缀区分不同名字。
+        val a = McpServerConfig.slugify("淘宝")
+        val b = McpServerConfig.slugify("京东")
+        assertTrue(a, functionCallingName.matches(a))
+        assertTrue(b, functionCallingName.matches(b))
+        assertFalse("不同中文名不应撞成同一个 slug", a == b)
+
+        // ASCII 名字走可读的归一化。
+        assertEquals("github", McpServerConfig.slugify("GitHub"))
+        assertEquals("my-server", McpServerConfig.slugify("My Server"))
+        assertEquals("mcp-server", McpServerConfig.slugify("mcp-server"))
+
+        // 同一名字多次调用必须稳定，否则工具名会反复变化。
+        assertEquals(a, McpServerConfig.slugify("淘宝"))
+    }
+
+    @Test
+    fun effectiveSlug_prefersExplicitAndFallsBackToName() {
+        val withSlug = McpServerConfig(name = "淘宝", slug = "taobao")
+        assertEquals("taobao", withSlug.effectiveSlug)
+
+        // 旧数据没有 slug 字段，读的时候现算。
+        val legacy = McpServerConfig(name = "淘宝")
+        assertEquals(McpServerConfig.slugify("淘宝"), legacy.effectiveSlug)
     }
 }

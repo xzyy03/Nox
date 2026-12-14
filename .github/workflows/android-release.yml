@@ -105,6 +105,18 @@ jobs:
       - name: Check migration versions
         run: python3 scripts/check_migrations.py
 
+      # Robolectric 会在首次运行时从 Maven 下载 android-all jar 到 ~/.m2。
+      # tag 触发的构建走 cache-read-only（见 Set up Gradle），这份缓存不会被复用，
+      # 每次发版都要重新下载；网络一抖 MigrationTest 就报 MavenArtifactFetcher 的
+      # IOException，把发版卡住。单独缓存这一层，让下载结果跨运行复用。
+      - name: Cache Robolectric android-all jars
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml', 'app/build.gradle.kts') }}
+          restore-keys: |
+            robolectric-${{ runner.os }}-
+
       # 发版质量门禁：跑单元测试，失败即中止，避免发出回归包。
       # 只跑 universal debug 变体：单测逻辑与 flavor 无关，跑全 flavor 6 变体是重复编译。
       - name: Run unit tests
