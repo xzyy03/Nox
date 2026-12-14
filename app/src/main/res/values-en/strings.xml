@@ -2185,4 +2185,12 @@
     <string name="plugins_runtime_hint_uninitialized">The container is installed, but its base environment is not ready. Open the terminal to finish initialization, or run nox to install the required runtimes.</string>
     <string name="plugins_runtime_hint_not_installed">The container is not installed. Open the terminal to install and initialize it first.</string>
     <string name="plugins_runtime_hint_checking">Checking the plugin runtime environment…</string>
+    <string name="provider_key_test">Test this key</string>
+    <string name="provider_key_test_all">Test all keys</string>
+    <string name="provider_key_test_ok">Connected</string>
+    <string name="provider_key_test_failed">Failed</string>
+    <string name="provider_key_test_ok_detail">Connected · %1$d ms</string>
+    <string name="provider_key_test_no_model">Add a model before testing</string>
+    <string name="provider_key_test_rate_limited">Rate limited</string>
+    <string name="provider_key_test_rate_limited_detail">Upstream rate limited (429). The key may be fine, retry later.</string>
 </resources>

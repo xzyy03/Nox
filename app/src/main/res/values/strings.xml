@@ -2384,4 +2384,12 @@
     <string name="session_mgmt_tag_remote_connected">远程·已连接</string>
     <string name="session_mgmt_tag_remote_offline">远程/离线</string>
     <string name="session_mgmt_view_content">查看会话内容</string>
+    <string name="provider_key_test">测试这把 Key</string>
+    <string name="provider_key_test_all">一键测试全部 Key</string>
+    <string name="provider_key_test_ok">连接正常</string>
+    <string name="provider_key_test_failed">连接失败</string>
+    <string name="provider_key_test_ok_detail">连接正常 · %1$d ms</string>
+    <string name="provider_key_test_no_model">请先添加模型再测试</string>
+    <string name="provider_key_test_rate_limited">上游限流</string>
+    <string name="provider_key_test_rate_limited_detail">上游限流（429），Key 本身可能正常，稍后重试</string>
 </resources>

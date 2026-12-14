@@ -3276,6 +3276,29 @@ class SettingsViewModel @Inject constructor(
     suspend fun runModelTest(provider: AIProviderConfig, model: String): ModelTestResult =
         modelApiService.testModel(provider.baseUrl, provider.firstUsableApiKey, provider.type, provider.useFullUrl, provider.useResponseApi, model, provider.customHeaders)
 
+    /**
+     * 拿指定的那把 Key 跑一次连通性测试。
+     *
+     * 多 Key 模式下只测 [firstUsableApiKey] 说明不了问题——挂了的那把可能刚好排在后面，
+     * 用户要能逐把确认。这里不读 ViewModel 里的 provider，直接用传进来的 key 覆盖，
+     * 因为编辑页上的 Key 还没保存。
+     */
+    suspend fun testProviderKey(
+        provider: AIProviderConfig,
+        key: String,
+        model: String
+    ): ModelTestResult = modelApiService.testModel(
+        // 多 Key 模式下每把 Key 可以带自己的地址覆盖，测的时候必须用它——
+        // 否则测的是主地址，跟这把 Key 实际会打的后端不是同一个。
+        baseUrl = provider.effectiveBaseUrl(key),
+        apiKey = key,
+        type = provider.type,
+        useFullUrl = provider.useFullUrl,
+        useResponseApi = provider.useResponseApi,
+        model = model,
+        customHeaders = provider.customHeaders
+    )
+
     fun clearTestResults() {
         _testResults.value = emptyMap()
         _testing.value = emptySet()

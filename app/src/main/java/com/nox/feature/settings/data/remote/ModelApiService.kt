@@ -186,11 +186,74 @@ class ModelApiService @Inject constructor(
         model: String,
         customHeaders: Map<String, String> = emptyMap()
     ): ModelTestResult {
-        val first = testModelAttempt(baseUrl, apiKey, type, useFullUrl, useResponseApi, model, customHeaders)
-        if (!first.failure.isRetryableNetworkFailure()) return first.result
-        // libcore 会缓存解析失败（约 2 秒），立即重试只会命中原样失败，故先退避再试一次
-        delay(NETWORK_RETRY_BACKOFF_MS)
-        return testModelAttempt(baseUrl, apiKey, type, useFullUrl, useResponseApi, model, customHeaders).result
+        // 先按流式测：不少中转站（如星驰）只接受 stream=true，非流式直接 400。
+        val first = testModelAttempt(
+            baseUrl, apiKey, type, useFullUrl, useResponseApi, model, customHeaders, stream = true
+        )
+        // 网络抖动先退避重试一次（libcore 会缓存解析失败约 2 秒，立即重试只会原样失败）。
+        // 重试后拿到的是「真正」的响应，后面照常走流式降级判断，不再提前 return。
+        val attempt = if (first.failure.isRetryableNetworkFailure()) {
+            delay(NETWORK_RETRY_BACKOFF_MS)
+            testModelAttempt(
+                baseUrl, apiKey, type, useFullUrl, useResponseApi, model, customHeaders, stream = true
+            )
+        } else {
+            first
+        }
+        // 反过来也有：部分模型/网关明确不支持流式。识别到这类报错就退回非流式重测，
+        // 而不是让用户以为 Key 挂了。两次都失败时返回首次的结果——那通常是真正的病因。
+        if (attempt.result.isStreamUnsupported()) {
+            val fallback = testModelAttempt(
+                baseUrl, apiKey, type, useFullUrl, useResponseApi, model, customHeaders, stream = false
+            )
+            return if (fallback.result.success) fallback.result else attempt.result
+        }
+        return attempt.result
+    }
+
+    /**
+     * 服务端是否在抱怨"我要的是非流式"。
+     *
+     * 各家措辞不一，这里只认几种实测见过的：明确要求关闭 stream、或声称不支持流式。
+     * 误判的代价只是多跑一次请求，不会改变最终结论，所以宁可放宽。
+     */
+    private fun ModelTestResult.isStreamUnsupported(): Boolean {
+        if (success) return false
+        val raw = message + " " + errorDetail.orEmpty()
+        // 响应体里的中文常被转成 \uXXXX 转义，直接匹配中文关键字会漏。
+        val text = (raw + " " + unescapeUnicode(raw)).lowercase()
+        // 只认「服务端要求非流式 / 不支持流式」这一类。
+        // 明确排除反向措辞（only support stream / 只支持流式）——那意味着它要的是流式，
+        // 而首发请求本来就是流式，降级重试只会再失败一次。
+        val wantsStream = listOf(
+            "only support stream", "only streaming", "stream must be true",
+            "只支持流式", "stream 必须为 true"
+        ).any { it in text }
+        if (wantsStream) return false
+        return listOf(
+            "stream is not supported",
+            "streaming is not supported",
+            "does not support stream",
+            "stream not supported",
+            "不支持流式",
+            "不支持 stream",
+            "stream must be false",
+            "stream 必须为 false",
+            "non-stream",
+            "stream=false"
+        ).any { it in text }
+    }
+
+    /** 把 JSON 里常见的反斜杠-u 转义还原成字符，只用于错误文案匹配。 */
+    private fun unescapeUnicode(raw: String): String {
+        val backslash = '\\'
+        if (!raw.contains("${backslash}u")) return raw
+        val pattern = Regex("${backslash}u([0-9a-fA-F]{4})")
+        return runCatching {
+            pattern.replace(raw) { m ->
+                m.groupValues[1].toInt(16).toChar().toString()
+            }
+        }.getOrDefault(raw)
     }
 
     private suspend fun testModelAttempt(
@@ -200,7 +263,9 @@ class ModelApiService @Inject constructor(
         useFullUrl: Boolean,
         useResponseApi: Boolean,
         model: String,
-        customHeaders: Map<String, String>
+        customHeaders: Map<String, String>,
+        /** 是否带 stream:true。调用方在识别到"不支持流式"后会置 false 重测。 */
+        stream: Boolean = true
     ): TestAttempt = withContext(Dispatchers.IO) {
         val start = System.nanoTime()
         var capturedUrl = ""
@@ -212,7 +277,8 @@ class ModelApiService @Inject constructor(
             val (url, payload) = when (type) {
                 ProviderType.ANTHROPIC -> {
                     val u = if (useFullUrl) baseUrl else joinUrl(baseUrl, "v1/messages")
-                    u to """{"model":${model.jsonStr()},"max_tokens":1,"messages":[{"role":"user","content":"hi"}]}"""
+                    val streamFlag = if (stream) ""","stream":true""" else ""
+                    u to """{"model":${model.jsonStr()},"max_tokens":1$streamFlag,"messages":[{"role":"user","content":"hi"}]}"""
                 }
                 ProviderType.GEMINI -> {
                     // Interactions 的请求体是 `input`（step 序列或纯字符串），必须同时切到
@@ -240,12 +306,16 @@ class ModelApiService @Inject constructor(
                     // 仍打到 chat/completions 会被服务端以「missing field `messages`」拒绝。
                     val path = if (useResponseApi) "v1/responses" else "v1/chat/completions"
                     val u = if (useFullUrl) baseUrl else joinUrl(baseUrl, path)
+                    // stream 默认 true：部分中转站（星驰等）只接受流式，非流式直接 400。
+                    // 但另一些模型/网关明确不支持流式，所以由调用方在识别到这类报错后
+                    // 用 stream=false 再测一次。响应形态不影响判定——这里只读 body 不解析。
+                    val streamFlag = if (stream) ""","stream":true""" else ""
                     if (useResponseApi) {
                         // content 必须是 input_text 对象数组：写纯字符串会被严格的网关
                         // 转成 upstream_error（星驰实测：字符串 400，对象数组 200）。
-                        u to """{"model":${model.jsonStr()},"input":[{"role":"user","content":[{"type":"input_text","text":"hi"}]}]}"""
+                        u to """{"model":${model.jsonStr()}$streamFlag,"input":[{"role":"user","content":[{"type":"input_text","text":"hi"}]}]}"""
                     } else {
-                        u to """{"model":${model.jsonStr()},"max_completion_tokens":1,"messages":[{"role":"user","content":"hi"}]}"""
+                        u to """{"model":${model.jsonStr()},"max_completion_tokens":1$streamFlag,"messages":[{"role":"user","content":"hi"}]}"""
                     }
                 }
             }
@@ -335,8 +405,24 @@ class ModelApiService @Inject constructor(
             else -> this.header("Authorization", "Bearer $apiKey")
         }
 
+    /**
+     * 追加自定义请求头。
+     *
+     * 鉴权头一律跳过：它们由 [applyAuth] 按当前 apiKey 生成，这里再覆盖一次会让
+     * 多 Key 模式下所有请求都带着同一个 Key 发出去——测 A 和测 B 打的是同一个身份，
+     * 表现就是「换 Key 也一样限流」。
+     */
     private fun Request.Builder.applyCustomHeaders(customHeaders: Map<String, String>): Request.Builder =
-        this.apply { customHeaders.forEach { (name, value) -> if (name.isNotBlank()) header(name, value) } }
+        this.apply {
+            customHeaders.forEach { (name, value) ->
+                if (name.isBlank()) return@forEach
+                val lower = name.lowercase()
+                if (lower == "authorization" || lower == "x-api-key" || lower == "x-goog-api-key") {
+                    return@forEach
+                }
+                header(name, value)
+            }
+        }
 
     /** 转成安全的 JSON 字符串字面量（含引号、正确转义）。 */
     private fun String.jsonStr(): String = JsonPrimitive(this).toString()

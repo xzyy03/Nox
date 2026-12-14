@@ -82,6 +82,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -111,6 +112,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.async
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -145,6 +148,9 @@ import androidx.compose.ui.semantics.semantics
 import com.nox.core.ui.ExpandableChevronIcon
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.AlertCircle
+import compose.icons.feathericons.Zap
+import compose.icons.feathericons.CheckCircle
+import compose.icons.feathericons.Clock
 import compose.icons.feathericons.ArrowLeft
 import compose.icons.feathericons.Check
 import compose.icons.feathericons.CheckSquare
@@ -1064,7 +1070,27 @@ fun ProviderEditorScreen(
             onBack = { showKeysPage = false },
             onSetStrategy = { keyRotationStrategy = it },
             onSetCooldownMinutes = { keyCooldownMinutes = it },
-            onSetSwitchStatusCodes = { keySwitchStatusCodes = it }
+            onSetSwitchStatusCodes = { keySwitchStatusCodes = it },
+            onTestKey = { key ->
+                // 模型优先取用户在编辑页选中的；都没填就用第一项。没模型没法测。
+                val model = models.firstOrNull()?.takeIf { it.isNotBlank() }
+                    ?: initialProvider?.defaultModel?.takeIf { it.isNotBlank() }
+                if (model == null) {
+                    KeyTestState.Failed(context.getString(R.string.provider_key_test_no_model))
+                } else {
+                    val result = viewModel.testProviderKey(currentConfig(), key, model)
+                    when {
+                        result.success -> KeyTestState.Ok(result.latencyMs)
+                        // 429 是上游通道限流，不代表这把 Key 无效。连测多把时很常见，
+                        // 标红会让人误删掉其实可用的 Key，所以单独给一个状态。
+                        result.responseCode == 429 ||
+                            "rate_limit" in result.message.lowercase() ||
+                            "too many requests" in result.message.lowercase() ->
+                            KeyTestState.RateLimited(result.message)
+                        else -> KeyTestState.Failed(result.message)
+                    }
+                }
+            }
         )
     }
 
@@ -2146,6 +2172,25 @@ private fun keyRotationStrategyLabel(strategy: KeyRotationStrategy): String = st
 )
 
 /**
+ * 单把 Key 的连通性测试结果。
+ *
+ * 多 Key 模式下用户真正关心的是「哪一把挂了」，所以每行独立持有一份状态，
+ * 而不是共用 provider 级的测试结果。
+ */
+internal sealed interface KeyTestState {
+    data object Idle : KeyTestState
+    data object Testing : KeyTestState
+    data class Ok(val latencyMs: Long) : KeyTestState
+    data class Failed(val message: String) : KeyTestState
+
+    /**
+     * 上游限流（429）。与 [Failed] 分开是因为它不代表 Key 无效——
+     * 连测多把时经常撞上，用户看到红色会误以为 Key 挂了。
+     */
+    data class RateLimited(val message: String) : KeyTestState
+}
+
+/**
  * 多 Key 管理子页：Key 列表增删 + 取用策略 + 切换状态码 + 冷却时长。
  * 与代理页同一模式——就地渲染的内嵌页，改动写回编辑器状态，随提供商一起保存。
  */
@@ -2159,7 +2204,9 @@ private fun ProviderKeysPage(
     onBack: () -> Unit,
     onSetStrategy: (KeyRotationStrategy) -> Unit,
     onSetCooldownMinutes: (Int) -> Unit,
-    onSetSwitchStatusCodes: (String) -> Unit
+    onSetSwitchStatusCodes: (String) -> Unit,
+    /** 用某一把 Key 跑连通性测试；返回 null 表示该 Key 或模型未填。 */
+    onTestKey: suspend (String) -> KeyTestState
 ) {
     // 行稳定 id：Key 值可被就地编辑，不能拿它当 LazyColumn 的 key，否则每敲一个字都换一次身份、输入框会失焦。
     val rowIds = remember { mutableStateListOf<Int>().apply { keys.indices.forEach { add(it) } } }
@@ -2168,6 +2215,10 @@ private fun ProviderKeysPage(
     // 正在编辑备注的 Key 下标；null 表示弹窗关闭
     var noteEditingIndex by remember { mutableStateOf<Int?>(null) }
     val hapticFeedback = LocalHapticFeedback.current
+    // 逐 Key 的测试状态，按行 id 存：Key 值可被就地编辑，不能拿值当身份。
+    val keyTestStates = remember { mutableStateMapOf<Int, KeyTestState>() }
+    var testingAll by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     fun addKey() {
         val rowId = nextRowId
@@ -2204,6 +2255,41 @@ private fun ProviderKeysPage(
                     }
                 },
                 actions = {
+                    // 一键测试：把列表里每把 Key 并发跑一遍，一次看清哪些挂了。
+                    IconButton(
+                        enabled = !testingAll && keys.any { it.value.isNotBlank() },
+                        onClick = {
+                            testingAll = true
+                            // 先快照：测试要跑好几秒，期间用户可能编辑或删除 Key，
+                            // 协程里再去读 keys[i] 会取到别的内容甚至越界。
+                            val snapshot = keys.indices
+                                .filter { keys[it].value.isNotBlank() }
+                                .map { i -> rowIds[i] to keys[i].value }
+                            scope.launch {
+                                // 逐个测而不是并发：同一供应商的所有 Key 打的是同一个上游通道，
+                                // 并发发出去很容易撞上 channel rate limit（429），把正常 Key 也测成红的。
+                                // 每把之间留一点间隔，让限流窗口过去。
+                                snapshot.forEachIndexed { i, (rowId, value) ->
+                                    if (i > 0) delay(KEY_TEST_INTERVAL_MS)
+                                    keyTestStates[rowId] = KeyTestState.Testing
+                                    keyTestStates[rowId] = onTestKey(value)
+                                }
+                                testingAll = false
+                            }
+                        }
+                    ) {
+                        if (testingAll) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(
+                                FeatherIcons.Zap,
+                                contentDescription = stringResource(R.string.provider_key_test_all)
+                            )
+                        }
+                    }
                     IconButton(onClick = { addKey() }) {
                         Icon(FeatherIcons.Plus, contentDescription = stringResource(R.string.provider_multi_key_add))
                     }
@@ -2262,6 +2348,9 @@ private fun ProviderKeysPage(
                         ) {
                             SwipeToDeleteRow(
                                 onDelete = {
+                                    // 一并清掉测试状态：rowId 由计数器分配、不复用，
+                                    // 不清只是白占内存，但会留下永远看不到的孤儿条目。
+                                    keyTestStates.remove(rowIds[index])
                                     keys.removeAt(index)
                                     rowIds.removeAt(index)
                                 },
@@ -2273,9 +2362,18 @@ private fun ProviderKeysPage(
                                     index = index,
                                     key = key,
                                     expanded = rowId in expandedIds,
+                                    testState = keyTestStates[rowId] ?: KeyTestState.Idle,
                                     onValueChange = { keys[index] = keys[index].copy(value = it) },
                                     onWeightChange = { keys[index] = keys[index].copy(weight = it) },
                                     onNoteEdit = { noteEditingIndex = index },
+                                    onTest = {
+                                        if (key.value.isNotBlank()) {
+                                            keyTestStates[rowId] = KeyTestState.Testing
+                                            scope.launch {
+                                                keyTestStates[rowId] = onTestKey(key.value)
+                                            }
+                                        }
+                                    },
                                     dragModifier = Modifier.longPressDraggableHandle(
                                         onDragStarted = {
                                             hapticFeedback.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
@@ -2367,6 +2465,9 @@ private fun ProviderKeysPage(
 }
 
 /** Key 列表前的固定项数量：一个分组小标题。拖拽回调下标需减去它才能映射到 Key 下标。 */
+/** 一键测试时两把 Key 之间的间隔：同供应商共用一条上游通道，并发会撞限流。 */
+private const val KEY_TEST_INTERVAL_MS = 800L
+
 private const val PROVIDER_KEYS_LEADING_ITEMS = 1
 
 /** 备注长度上限：只为区分账号，过长会撑坏列表标题。 */
@@ -2429,9 +2530,11 @@ private fun ProviderKeyCard(
     index: Int,
     key: ProviderKey,
     expanded: Boolean,
+    testState: KeyTestState,
     onValueChange: (String) -> Unit,
     onWeightChange: (Int) -> Unit,
     onNoteEdit: () -> Unit,
+    onTest: () -> Unit,
     dragModifier: Modifier
 ) {
     var valueVisible by remember { mutableStateOf(false) }
@@ -2484,12 +2587,85 @@ private fun ProviderKeyCard(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
+            // 逐 Key 连通性测试：多 Key 模式下要能指出具体哪一把挂了。
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(enabled = testState != KeyTestState.Testing, onClick = onTest),
+                contentAlignment = Alignment.Center
+            ) {
+                when (testState) {
+                    KeyTestState.Testing -> CircularProgressIndicator(
+                        modifier = Modifier.size(15.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    is KeyTestState.Ok -> Icon(
+                        imageVector = FeatherIcons.CheckCircle,
+                        contentDescription = stringResource(R.string.provider_key_test_ok),
+                        tint = MaterialTheme.semanticColors.success,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    is KeyTestState.Failed -> Icon(
+                        imageVector = FeatherIcons.AlertCircle,
+                        contentDescription = stringResource(R.string.provider_key_test_failed),
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    is KeyTestState.RateLimited -> Icon(
+                        imageVector = FeatherIcons.Clock,
+                        contentDescription = stringResource(R.string.provider_key_test_rate_limited),
+                        tint = MaterialTheme.semanticColors.warning,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    KeyTestState.Idle -> Icon(
+                        imageVector = FeatherIcons.Zap,
+                        contentDescription = stringResource(R.string.provider_key_test),
+                        tint = MaterialTheme.semanticColors.subtleText,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+            }
             ExpandableChevronIcon(
                 expanded = expanded,
                 contentDescription = null,
                 tint = MaterialTheme.semanticColors.subtleText,
                 size = 18.dp
             )
+        }
+
+        // 测试结果就地展示在卡片里，不弹窗：一次测多把时要能同时看到结论。
+        if (testState is KeyTestState.Ok || testState is KeyTestState.Failed ||
+            testState is KeyTestState.RateLimited
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = Spacing.lg, end = Spacing.lg, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = when (testState) {
+                        is KeyTestState.Ok -> stringResource(
+                            R.string.provider_key_test_ok_detail, testState.latencyMs
+                        )
+                        is KeyTestState.Failed -> testState.message
+                        is KeyTestState.RateLimited -> stringResource(
+                            R.string.provider_key_test_rate_limited_detail
+                        )
+                        else -> ""
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = when (testState) {
+                        is KeyTestState.Ok -> MaterialTheme.semanticColors.success
+                        is KeyTestState.RateLimited -> MaterialTheme.semanticColors.warning
+                        else -> MaterialTheme.colorScheme.error
+                    },
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
 
         AnimatedVisibility(visible = expanded) {
