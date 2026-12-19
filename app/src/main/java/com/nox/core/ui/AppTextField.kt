@@ -70,6 +70,9 @@ fun dialogTextFieldColors(): TextFieldColors = appTextFieldColors(
  * 全局统一的基础输入框组件：
  * 采用 16dp 圆角卡片质感（miuix 风），浅色白底 / 深色深灰底，支持前缀/后缀图标与完整键盘配置。
  */
+/** 多行输入框的默认最大行数；超过就在框内滚动，避免把高度撑出 Constraints 上限。 */
+private const val DEFAULT_MULTILINE_MAX_LINES = 40
+
 @Composable
 fun AppTextField(
     value: String,
@@ -87,7 +90,10 @@ fun AppTextField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     singleLine: Boolean = true,
-    maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
+    // 默认值不取 Int.MAX_VALUE：多行输入框会按内容无限撑高，大段文本（比如导入
+    // 300KB 规则）会把高度推到 Compose Constraints 的 18 位上限之外（262143），
+    // 直接 IllegalArgumentException 崩溃。留一个够大的有限值，超出部分框内滚动。
+    maxLines: Int = if (singleLine) 1 else DEFAULT_MULTILINE_MAX_LINES,
     minLines: Int = 1,
     readOnly: Boolean = false,
     enabled: Boolean = true,

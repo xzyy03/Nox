@@ -238,6 +238,10 @@ internal fun PromptEditorScreen(
                     placeholder = stringResource(R.string.prompts_field_content_placeholder),
                     singleLine = false,
                     minLines = 8,
+                    // 上限别用默认的 Int.MAX_VALUE：导入大文件时文本会按行数无限撑高，
+                    // 高度越过 Compose Constraints 的 18 位上限（262143）直接抛
+                    // IllegalArgumentException 崩溃。给一个够用又安全的值，超出滚动。
+                    maxLines = 30,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = Spacing.lg, vertical = 12.dp)

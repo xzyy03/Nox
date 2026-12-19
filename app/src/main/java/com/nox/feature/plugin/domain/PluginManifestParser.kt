@@ -43,7 +43,11 @@ object PluginManifestParser {
 
     private val TOP_LEVEL_KEYS = setOf(
         "manifestVersion", "id", "name", "version", "publisher", "repository",
-        "description", "license", "engines", "runtime", "contributes", "configPage", "icon"
+        "description", "license", "engines", "runtime", "contributes", "configPage", "icon",
+        // $schema 是 JSON Schema 的编辑器提示字段（常见值形如
+        // "https://.../plugin.schema.json"），不参与运行时逻辑，但作者会在
+        // 编辑器里因此获得自动补全。拒绝它会让带这一行的插件直接装不上。
+        "\$schema"
     )
     private val ENGINE_KEYS = setOf("pluginApi")
     private val RUNTIME_KEYS = setOf("type", "entry", "command", "dependencies", "resident")
