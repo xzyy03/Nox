@@ -102,6 +102,10 @@ class PluginStoreViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
+            // 用户可能直接进插件商店而没开过插件设置页；在这里也保证预置源已播过一次。
+            sourceRepository.seedPresetOnce()
+        }
+        viewModelScope.launch {
             sourceRepository.sources.collect { sources ->
                 _state.update { it.copy(sources = sources) }
                 val urls = sources.map { it.indexUrl }

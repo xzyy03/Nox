@@ -1,6 +1,7 @@
 package com.nox.feature.plugin.data.index
 
 import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -36,6 +37,13 @@ object PluginIndexDefaults {
     /** 插件开发文档；与商店索引同仓库，随文档提交一起更新。 */
     const val DEV_DOCS_URL = "https://github.com/xzyy03/Nox-Plugins-Store/blob/main/docs/plugin-dev.md"
     const val OFFICIAL_URL = "https://raw.githubusercontent.com/xzyy03/Nox-Plugins-Store/main/index.json"
+
+    /**
+     * 预置在第三方源里的默认索引：首次运行时放进去，但用户可以随时删掉。
+     * 删掉后靠 PREF_SEEDED 标记不再回填。
+     */
+    const val PRESET_THIRD_PARTY_URL =
+        "https://raw.githubusercontent.com/jieapi/AiCode-Plugins-Store/main/index.json"
     const val OFFICIAL_NAME = "Nox Plugin Store"
     const val OFFICIAL_ID = "aicode.official"
 
@@ -92,6 +100,38 @@ class PluginIndexSourceRepository @Inject constructor(
     /** 自定义来源地址，顺序即展示顺序；官方来源不在其中。 */
     val customIndexUrls: Flow<List<String>> = sources.map { list ->
         list.filterNot { it.official }.map { it.indexUrl }
+    }
+
+    /**
+     * 首次升级到新版本时把预置源放进去一次；之后用户随便删，绝不再回填。
+     *
+     * 用独立的标记键而不是「sources_json 是否存在」判断：老用户可能早就自己加过源、
+     * 也早就删过源，但同样应该拿到这一次预置；放完打标后就不动了。
+     */
+    suspend fun seedPresetOnce() {
+        context.pluginIndexDataStore.edit { preferences ->
+            if (preferences[PRESET_SEEDED_KEY] == true) return@edit
+            val current = preferences[KEY]?.let { raw ->
+                runCatching { PluginIndexJson.decodeFromString<StoredSources>(raw) }.getOrNull()
+            } ?: StoredSources()
+            val presetUrl = runCatching {
+                normalizeIndexUrl(PluginIndexDefaults.PRESET_THIRD_PARTY_URL)
+            }.getOrNull()
+            val next = current.sources.toMutableList()
+            if (presetUrl != null && next.none {
+                    it.id != PluginIndexDefaults.OFFICIAL_ID &&
+                        runCatching { normalizeIndexUrl(it.indexUrl) }.getOrNull() == presetUrl
+                }
+            ) {
+                next += StoredSource(
+                    id = sourceId(presetUrl),
+                    name = defaultName(presetUrl),
+                    indexUrl = presetUrl
+                )
+            }
+            preferences[KEY] = PluginIndexJson.encodeToString(current.copy(sources = next))
+            preferences[PRESET_SEEDED_KEY] = true
+        }
     }
 
     /** 用输入行整体替换自定义来源；空行、无效地址与重复地址会被忽略，其余保持输入顺序。 */
@@ -162,6 +202,7 @@ class PluginIndexSourceRepository @Inject constructor(
 
     private companion object {
         val KEY = stringPreferencesKey("sources_json")
+        val PRESET_SEEDED_KEY = booleanPreferencesKey("preset_seeded")
 
         /**
          * 规范化来源地址。

@@ -287,6 +287,9 @@ class PluginsViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
+            // 先把预置源（若尚未播种过）写进仓库，再读列表填进界面；
+            // 之后用户在设置里删掉它不会被补回来（seedPresetOnce 有独立标记位）。
+            indexSourceRepository.seedPresetOnce()
             val urls = indexSourceRepository.customIndexUrls.first()
             if (_indexSourceText.value.isEmpty()) _indexSourceText.value = urls.joinToString("\n")
         }

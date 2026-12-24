@@ -4,6 +4,7 @@ import com.nox.feature.agent.presentation.isVideo
 import com.nox.feature.agent.presentation.isHtml
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,10 +27,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,6 +63,7 @@ import compose.icons.feathericons.FileText
 import compose.icons.feathericons.Image
 import compose.icons.feathericons.Package
 import java.io.File
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -92,7 +100,11 @@ internal fun MessageAttachmentList(
                 attachment.isVideo -> VideoClip(attachment)
                 attachment.isHtml -> HtmlClip(attachment)
                 attachment.isImage -> LargeImageAttachment(attachment)
-                else -> MessageAttachmentRow(attachment = attachment, onClick = onClick)
+                else -> MessageAttachmentRow(
+                    attachment = attachment,
+                    onClick = onClick,
+                    showShare = isApkAttachment(attachment.fileName)
+                )
             }
         }
     }
@@ -220,7 +232,9 @@ private fun ImageActionChip(
 @Composable
 private fun MessageAttachmentRow(
     attachment: AgentAttachment,
-    onClick: ((AgentAttachment) -> Unit)? = null
+    onClick: ((AgentAttachment) -> Unit)? = null,
+    /** AI 发过来的安装包在卡片下方显示「分享」，方便直接丢进微信/QQ。 */
+    showShare: Boolean = false
 ) {
     val viewer = LocalImageViewer.current
     val handler: (() -> Unit)? = if (attachment.isImage) {
@@ -245,57 +259,243 @@ private fun MessageAttachmentRow(
             .filter { it.isNotBlank() }
             .joinToString(" · ")
     }
-    Surface(
-        shape = RoundedCornerShape(Radius.md),
-        color = chatMutedSurfaceColor(),
-        modifier = Modifier
-            .fillMaxWidth()
-            // 先裁圆角再挂 clickable：涟漪才会被裁在圆角内，不会溢出成直角方块
-            .clip(RoundedCornerShape(Radius.md))
-            .then(
-                if (handler != null) {
-                    Modifier.clickable(onClickLabel = actionLabel, onClick = handler)
-                } else {
-                    Modifier
-                }
-            )
-    ) {
-        Row(
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Surface(
+            shape = RoundedCornerShape(Radius.md),
+            color = chatMutedSurfaceColor(),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = Spacing.sm, vertical = Spacing.sm),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+                // 先裁圆角再挂 clickable：涟漪才会被裁在圆角内，不会溢出成直角方块
+                .clip(RoundedCornerShape(Radius.md))
+                .then(
+                    if (handler != null) {
+                        Modifier.clickable(onClickLabel = actionLabel, onClick = handler)
+                    } else {
+                        Modifier
+                    }
+                )
         ) {
-            AttachmentThumb(attachment = attachment)
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = name,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = meta,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Spacing.sm, vertical = Spacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+            ) {
+                AttachmentThumb(attachment = attachment)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = name,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = meta,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                // 有动作才给指示箭头：不可点的行不该长得像能点（如助手气泡里的非图片附件）
+                if (handler != null) {
+                    Icon(
+                        FeatherIcons.ChevronRight,
+                        contentDescription = null,
+                        tint = Brand.IconGray,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
             }
-            // 有动作才给指示箭头：不可点的行不该长得像能点（如助手气泡里的非图片附件）
-            if (handler != null) {
-                Icon(
-                    FeatherIcons.ChevronRight,
-                    contentDescription = null,
-                    tint = Brand.IconGray,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
+        }
+
+        if (showShare) {
+            AttachmentShareButton(attachment = attachment)
         }
     }
 }
+
+@Composable
+private fun AttachmentShareButton(attachment: AgentAttachment) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val fileAccess = LocalAttachmentFileAccess.current
+    var sharing by remember(attachment.localPath) { mutableStateOf(false) }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.End
+    ) {
+        TextButton(
+            onClick = {
+                if (sharing || fileAccess == null) return@TextButton
+                sharing = true
+                scope.launch {
+                    try {
+                        shareSentAttachment(context, attachment, fileAccess)
+                    } finally {
+                        sharing = false
+                    }
+                }
+            },
+            enabled = !sharing && fileAccess != null,
+            modifier = Modifier.height(36.dp)
+        ) {
+        if (sharing) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(14.dp),
+                strokeWidth = 2.dp
+            )
+        } else {
+            Icon(
+                imageVector = FeatherIcons.Share2,
+                contentDescription = null,
+                modifier = Modifier.size(14.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(Spacing.xs))
+        Text(
+            text = if (sharing) {
+                stringResource(R.string.chat_share_preparing)
+            } else {
+                stringResource(R.string.chat_share_apk)
+            },
+            style = MaterialTheme.typography.labelMedium
+        )
+        }
+    }
+}
+
+/**
+ * 把 AI 发过来的安装包通过系统分享面板发出去。
+ *
+ * 直接走 ACTION_SEND + content:// URI，不碰 ACTION_INSTALL：安装器通常不会出现在分享列表里。
+ * MIME 用 APK 专用类型，微信/QQ 才会把它当文件收，而不是当成图片或未知内容。
+ */
+private suspend fun shareSentAttachment(
+    context: Context,
+    attachment: AgentAttachment,
+    fileAccess: FileAccessProvider
+) {
+    // 优先经 fileAccess 落到 App 的 cacheDir：attachment.localPath 常常是容器/宿主映射路径，
+    // UI 进程按原路径直接读不到；copyToLocal 本地模式下也只是映射后的宿主路径，一样在
+    // FileProvider 声明的目录树外。统一读字节写进 share cache 再授权，最稳。
+    val target = withContext(Dispatchers.IO + NonCancellable) {
+        prepareShareFile(context, attachment, fileAccess)
+    }
+    if (target == null) {
+        Toast.makeText(context, context.getString(R.string.chat_open_file_missing), Toast.LENGTH_SHORT).show()
+        return
+    }
+    val uri = runCatching {
+        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", target)
+    }.getOrNull()
+    if (uri == null) {
+        Toast.makeText(context, context.getString(R.string.chat_open_file_unshareable), Toast.LENGTH_SHORT).show()
+        return
+    }
+    val mime = if (isApk(attachment)) {
+        "application/vnd.android.package-archive"
+    } else {
+        attachment.mimeType.ifBlank { "application/octet-stream" }
+    }
+    val send = Intent(Intent.ACTION_SEND)
+        .setType(mime)
+        .putExtra(Intent.EXTRA_STREAM, uri)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    send.clipData = ClipData.newRawUri(target.name, uri)
+    val chooser = Intent.createChooser(send, context.getString(R.string.chat_share_apk))
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    try {
+        context.startActivity(chooser)
+    } catch (e: Exception) {
+        Toast.makeText(context, context.getString(R.string.chat_open_file_no_app), Toast.LENGTH_SHORT).show()
+    }
+}
+
+/**
+ * 把附件准备成 FileProvider 能授权的文件。按可靠性从高到低尝试多条路径，任一成即返回：
+ * 1) localPath 指向真实存在且在可分享目录内的文件 → 直接用；
+ * 2) fileAccess.copyToLocal(containerPath) 返回的宿主路径能读 → 复制进 cacheDir；
+ * 3) fileAccess 读字节（兼容远程 / 映射路径）→ 写进 cacheDir；
+ * 4) 退回 localPath 复制。
+ */
+private fun prepareShareFile(
+    context: Context,
+    attachment: AgentAttachment,
+    fileAccess: FileAccessProvider
+): File? {
+    val direct = attachment.localPath.takeIf { it.isNotBlank() }?.let(::File)
+        ?.takeIf { it.isFile && isShareable(context, it) }
+    if (direct != null) return direct
+
+    val destDir = File(File(context.cacheDir, SHARE_CACHE_DIR), (attachment.containerPath + attachment.sizeBytes).hashCode().toString())
+    val destName = attachment.fileName.ifBlank { direct?.name ?: "file" }.let { name ->
+        // 保留原始后缀（.apk），个别 App 按后缀判断能否接收。
+        if (name.isBlank()) "file" else name.replace('/', '_')
+    }
+
+    fun writeFrom(src: File): File? = runCatching {
+        if (!src.isFile || src.length() == 0L) return@runCatching null
+        destDir.mkdirs()
+        val out = File(destDir, destName)
+        // 防止把源文件自己覆盖成 0 字节
+        if (src.canonicalFile == out.canonicalFile) return@runCatching src
+        // 写到临时文件再改名，避免中途失败留下半截文件被当成完整的
+        val tmp = File(destDir, "$destName.part")
+        src.inputStream().use { input -> tmp.outputStream().use { output -> input.copyTo(output) } }
+        if (!tmp.isFile || tmp.length() != src.length()) {
+            tmp.delete()
+            return@runCatching null
+        }
+        if (out.exists()) out.delete()
+        if (!tmp.renameTo(out)) {
+            tmp.delete()
+            return@runCatching null
+        }
+        out.takeIf { it.isFile && it.length() > 0L }
+    }.getOrNull()
+
+    // 2) copyToLocal 的返回（本地模式下是宿主路径）
+    val copied = attachment.containerPath.takeIf { it.isNotBlank() }
+        ?.let { p -> runCatching { fileAccess.copyToLocal(p) }.getOrNull() }
+    if (copied != null) {
+        writeFrom(copied)?.let { return it }
+        // copyToLocal 在本地模式返回原路径，若上面直接读不到，继续走 fileAccess 读字节。
+    }
+
+    // 3) fileAccess 读字节：内部走 WorkspacePathMapper 解析 ~/workspace 等容器路径。
+    // 只对不超过 128MB 的文件用——readBytes 是一次性读进内存，安装包大了会 OOM。
+    val bytes = if (attachment.sizeBytes in 1 until MAX_INLINE_SHARE_BYTES) {
+        runCatching {
+            val p = attachment.containerPath.takeIf { it.isNotBlank() } ?: attachment.localPath
+            if (p.isBlank()) null else fileAccess.readBytes(p)
+        }.getOrNull()
+    } else {
+        null
+    }
+    if (bytes != null && bytes.isNotEmpty()) {
+        return runCatching {
+            destDir.mkdirs()
+            val out = File(destDir, destName)
+            out.writeBytes(bytes)
+            if (out.isFile && out.length() > 0L) out else null
+        }.getOrNull()
+    }
+
+    // 4) 大文件兜底：再试一次 copyToLocal 出来的文件（部分后端只在 isFile 后才返回真身）
+    if (copied != null && copied.isFile) writeFrom(copied)?.let { return it }
+    // 5) 直接用 localPath 文件（万一它其实可读、只是刚才其它条件没过）
+    direct?.let { return it }
+    val rawLocal = attachment.localPath.takeIf { it.isNotBlank() }?.let(::File)
+    if (rawLocal != null && rawLocal.isFile) return writeFrom(rawLocal)
+    return null
+}
+
+/** 内联读字节兜底的大小上限；超过就靠流式复制，避免大安装包把堆撑爆。 */
+private const val MAX_INLINE_SHARE_BYTES = 128L * 1024 * 1024
 
 @Composable
 private fun AttachmentThumb(attachment: AgentAttachment) {

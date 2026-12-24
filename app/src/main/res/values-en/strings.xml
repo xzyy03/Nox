@@ -2193,4 +2193,6 @@
     <string name="provider_key_test_no_model">Add a model before testing</string>
     <string name="provider_key_test_rate_limited">Rate limited</string>
     <string name="provider_key_test_rate_limited_detail">Upstream rate limited (429). The key may be fine, retry later.</string>
+    <string name="chat_share_apk">Share</string>
+    <string name="chat_share_preparing">Preparing…</string>
 </resources>

@@ -37,7 +37,7 @@ class SendFileTool @Inject constructor(
     override val name = "sendFile"
 
     /**
-     * 单个文件大小上限可在偏好设置调整（默认 100MB）。工具定义（[description] / [parameters]）由模型侧
+     * 单个文件大小上限可在偏好设置调整（默认 3000MB）。工具定义（[description] / [parameters]）由模型侧
      * 读取、且为非挂起属性，故用 [cachedMaxFileSizeMb] 缓存最近一次设置值；实际校验以 [execute] 内挂起
      * 读取的权威值为准。
      */

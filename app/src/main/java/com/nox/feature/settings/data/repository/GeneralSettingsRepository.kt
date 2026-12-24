@@ -34,7 +34,7 @@ enum class StartupSessionMode {
  * 目前八项：拉取模型成功后是否自动移除远端已不存在的本地模型（默认开启）、
  * 启动时进入新会话还是最近会话（默认新开会话）、首字 / 数据块间隔超时（秒）、
  * 网络请求的最大重试次数（默认 6）、回车发送、自动压缩阈值、
- * sendFile 单个文件大小上限（默认 100MB），
+ * sendFile 单个文件大小上限（默认 3000MB），
  * 以及移除外部本地工作区时是否一并删除其聊天记录（默认关闭）。
  * DataStore 用法与 [KeepaliveSettingsRepository] 一致。
  */
@@ -71,8 +71,8 @@ class GeneralSettingsRepository @Inject constructor(
         /** 自动压缩阈值默认 85%。 */
         const val DEFAULT_COMPACTION_THRESHOLD_PERCENT = 85
 
-        /** sendFile 单个文件大小上限默认 100MB，与原硬编码值一致。 */
-        const val DEFAULT_SENDFILE_MAX_SIZE_MB = 100
+        /** sendFile 单个文件大小上限默认 3000MB（3GB），够发安装包和视频。 */
+        const val DEFAULT_SENDFILE_MAX_SIZE_MB = 3000
 
         /** goal 自主循环最大续跑轮数默认 50。 */
         const val DEFAULT_GOAL_MAX_TURNS = 50
@@ -215,7 +215,7 @@ class GeneralSettingsRepository @Inject constructor(
 
     suspend fun restoreCompactionThresholdPercent(percent: Int) = setCompactionThresholdPercent(percent)
 
-    /** sendFile 单个文件大小上限（MB）；默认 100，下限 1，不设上限。 */
+    /** sendFile 单个文件大小上限（MB）；默认 3000，下限 1，不设上限。 */
     val sendFileMaxSizeMbFlow: Flow<Int> = context.generalDataStore.data.map {
         (it[SENDFILE_MAX_SIZE_MB_KEY] ?: DEFAULT_SENDFILE_MAX_SIZE_MB).coerceAtLeast(1)
     }
