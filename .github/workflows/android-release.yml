@@ -1,15 +1,14 @@
 name: Android Release
 
-# 打 Tag（如 v1.0.0）时触发：构建三个签名 Release APK
+# 仅手动触发（Actions → Android Release → Run workflow）：构建三个签名 Release APK
 #   - universal : arm64-v8a + x86_64，含 arm + x86 两套容器镜像（通用，体积最大）
 #   - armsolo    : 仅 arm64-v8a，仅含 arm 镜像（真机首选，体积约为 universal 的一半）
 #   - x86solo    : 仅 x86_64，仅含 x86 镜像（x86 模拟器/Chromebook，体积约为 universal 的一半）
-# 创建 GitHub Release 并把三个 APK 作为资产发布。
+# 手动触发时不挂正式 tag，用 manual-<run_number> 作为临时 Release 名，便于验证构建链路。
+#
+# 不在 push tag 时自动跑：正式发版是「本地构建 → 签名 → 手动上传 APK 到 Release」，
+# 自动跑会与本地包冲突（同名资产重复 / 覆盖手动上传的包），失败还会发一堆失败邮件。
 on:
-  push:
-    tags:
-      - 'v*'
-  # 允许在 Actions 页面手动触发，便于验证构建链路。
   workflow_dispatch:
 
 jobs:
