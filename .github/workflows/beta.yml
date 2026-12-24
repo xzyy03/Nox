@@ -1,20 +1,14 @@
 name: Beta Build
 
-# push 到 main 时自动构建一个测试包：universal flavor、正式签名、与 release 同配置（R8/资源压缩），
+# 仅手动触发：在 Actions 页面点 Run workflow 才构建测试包。
+# 构建 universal flavor、正式签名、与 release 同配置（R8/资源压缩），
 # 仅 applicationId 后缀 .beta（com.nox.beta，可与正式版同机共存）。
 # 产物上传到 Actions Artifacts（默认保留 90 天），不进 GitHub Release。
-# 打 v* tag 的正式发版走 android-release.yml；合入前门禁走 ci.yml。
+# 打 v* tag 的正式发版走本地构建 + 手动上传；合入前门禁走 ci.yml。
+#
+# 不再 push 到 main 自动跑：CI 出的包基本不用，失败/取消却会在提交记录与分支页挂红叉，
+# 和真正的质量门禁（CI）混在一起看不清状态。
 on:
-  push:
-    branches: [ main ]
-    # 纯文档/资源改动不影响 APK，跳过省时间（与 ci.yml 保持一致）。
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - 'docs-site/**'
-      - 'LICENSE'
-      - '.gitignore'
-  # 允许在 Actions 页面手动触发，便于验证链路。
   workflow_dispatch:
 
 # 同分支新提交到来时取消正在跑的旧 beta 构建，省额度。
