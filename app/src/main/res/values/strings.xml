@@ -237,13 +237,13 @@
     <string name="storage_scanning">统计中…</string>
     <string name="storage_device_free">设备可用 %1$s / 共 %2$s</string>
     <string name="storage_section_breakdown">占用明细</string>
-    <string name="storage_breakdown_note">点击带箭头的分类可展开明细。删会话可减小聊天记录，容器与工作区请在各自的页面重置或删除；外部目录工作区位于设备存储，未计入。</string>
+    <string name="storage_breakdown_note">带「可安全勾选清理」的可直接勾选。标「?」的分类不能在这里一键清理，点「?」查看原因和去处。</string>
     <string name="storage_freed">已释放 %1$s</string>
     <string name="storage_clean">清理</string>
     <string name="storage_clean_selected">清理选中项 · %1$s</string>
     <string name="storage_clean_confirm_title">确认清理</string>
     <string name="storage_clean_confirm_selected">将清理以下选中项，共约 %1$s。此操作不可恢复。</string>
-    <string name="storage_clean_scope">仅清理本机应用缓存、日志及全局目录中的所选数据，可能影响多个工作区的历史输出读取或识图追问；不会删除聊天记录、工作区文件、容器、AI 配置或远程服务器数据。</string>
+    <string name="storage_clean_scope">只会清理上方列出的项目，不会删除聊天记录、工作区代码、容器本身、AI 规则/插件配置，也不会删仍被引用的镜像包。缓存和日志会自动重建；工具输出、识图历史与检查点清理后仅影响旧记录的回看/回滚。</string>
     <string name="storage_category_chat">聊天记录</string>
     <string name="storage_category_container">容器</string>
     <string name="storage_category_container_images">容器镜像包</string>
@@ -2394,4 +2394,78 @@
     <string name="provider_key_test_rate_limited_detail">上游限流（429），Key 本身可能正常，稍后重试</string>
     <string name="chat_share_apk">分享</string>
     <string name="chat_share_preparing">准备中…</string>
+    <string name="storage_scan_progress">统计中 %1$d/%2$d</string>
+    <string name="storage_status_cleanable">可安全勾选清理</string>
+    <string name="storage_status_partial">部分可清理</string>
+    <string name="storage_status_managed">需在对应页面管理</string>
+    <string name="storage_status_required">运行必需 · 不可清理</string>
+    <string name="storage_partial_cleanable">可清 %1$s</string>
+    <string name="storage_ai_expand_hint">展开勾选可清项</string>
+    <string name="storage_safe_select">一键勾选安全项（缓存 + 日志）</string>
+    <string name="storage_safe_deselect">取消勾选安全项</string>
+    <string name="storage_go_manage">前往管理</string>
+
+    <string name="storage_clean_unused_images">未引用的镜像包</string>
+    <string name="storage_clean_unused_images_desc">不再被任何容器或下载记录引用的安装包副本；正在使用的容器不受影响，以后新建容器也可重新下载</string>
+    <string name="storage_clean_checkpoints">历史检查点快照</string>
+    <string name="storage_clean_checkpoints_desc">AI 修改文件前的备份；清理后不能再「回滚」到这些快照时的文件内容（不影响现在的文件）</string>
+
+    <string name="storage_chat_db_main">数据库文件</string>
+    <string name="storage_chat_db_note">保存所有会话消息、配置与工具记录</string>
+    <string name="storage_chat_db_wal">未合并的写入日志（WAL）</string>
+    <string name="storage_chat_db_wal_note">运行时会自动合并回主库</string>
+    <string name="storage_chat_top_sessions">最大的 %1$d 个会话（按正文估算）</string>
+    <string name="storage_chat_top_sessions_note">仅按消息文本长度估算，下方数值之和可能小于总库大小</string>
+
+    <string name="storage_container_reset_hint">目录 %1$s · 需在「容器」页重置</string>
+    <string name="storage_container_core_dir_note">容器运行系统目录（删了容器无法启动）</string>
+    <string name="storage_container_user_dir_note">环境缓存/已装工具（装 APK 包、pip/npm 缓存常在这里）</string>
+
+    <string name="storage_image_in_use_note">正在被容器或下载记录使用 · 请到容器下载页删除</string>
+    <string name="storage_image_unused_note">未被任何容器引用 · 可勾选清理</string>
+
+    <string name="storage_workspace_manage_hint">项目目录 · 删代码请用文件管理或终端</string>
+    <string name="storage_workspace_subdir_of">已含在上面「%1$s」内 · 到项目目录里清理</string>
+    <string name="storage_other_projects">其余 %1$d 个项目合计</string>
+    <string name="storage_workspace_loose_files">根目录下的散落文件</string>
+
+    <string name="storage_ai_sub_cleanable_note">可勾选清理</string>
+    <string name="storage_ai_builtin_note">内置规则/技能/文档等运行资源 · 不可清理</string>
+    <string name="storage_ai_plugins_note">已安装插件数据 · 请在插件页卸载</string>
+    <string name="storage_ai_config_dir_note">配置/脚本目录 · 属于运行配置，不可在这里一键清理</string>
+
+    <string name="storage_checkpoint_session_note">对应会话的回滚快照 · 随勾选「检查点」一起清理</string>
+    <string name="storage_checkpoint_orphan_note">会话已删除后的残留快照 · 可安全清理</string>
+
+    <string name="storage_cache_internal">内部缓存（预览、临时文件）</string>
+    <string name="storage_cache_external">外部缓存</string>
+    <string name="storage_cache_code">代码缓存</string>
+
+    <string name="storage_other_prefs">应用设置项</string>
+    <string name="storage_other_prefs_note">你的偏好设置，删除会恢复默认设置</string>
+    <string name="storage_other_file_note">内部数据文件</string>
+    <string name="storage_apk_base">主安装包</string>
+    <string name="storage_apk_note">App 本体，卸载才会释放</string>
+
+    <!-- 不可勾选分类的说明弹窗 -->
+    <string name="storage_info_chat_what">包含：所有会话的消息正文、工具调用结果、会话标题与数据库索引。</string>
+    <string name="storage_info_chat_why">不在这里一键清理，是因为直接清空数据库会连会话列表一起删掉。想保留会话但省空间，请到「会话管理」删除不需要的旧会话。</string>
+    <string name="storage_info_container_what">包含：容器根文件系统（/usr、/lib 等运行环境）以及你在容器里安装的工具、apt/apk 缓存和 /root 下的文件。</string>
+    <string name="storage_info_container_why">容器里没有单独「只清缓存」的安全边界——误删 /usr 或 /lib 容器就启动不了。若空间太大，请到「容器」页重置对应容器（会清空容器内所有已装环境，工作区 ~/workspace 不受影响）。</string>
+    <string name="storage_info_images_what">包含：下载或手动导入的 rootfs 镜像压缩包（.tar.gz 等）。</string>
+    <string name="storage_info_images_why">正在被容器引用的镜像包不能勾（新建或重置容器时还要用它解压）；未被引用的部分可以直接勾选上方复选框清理，也可到「下载镜像」页管理下载记录。</string>
+    <string name="storage_info_ws_what">包含：你在 App 内创建/克隆的各个项目代码、依赖目录（如 .git、node_modules）、构建产物和聊天附件。</string>
+    <string name="storage_info_ws_why">这里全是你的代码和文件，App 无法判断哪些还有用，所以不提供一键删除。展开可以看到每个项目（以及项目里的大子目录）各占多少；要清理请到对应项目的终端或文件管理里删除不需要的依赖/构建目录。</string>
+    <string name="storage_info_ai_what">包含：AI 规则与技能文件、插件数据、超长工具输出的磁盘存档、识图追问记录、脚本与配置。</string>
+    <string name="storage_info_ai_why">规则、技能和插件配置是运行必需的。展开此分类，可以勾选清理「工具输出存档」和「识图会话缓存」这两项可再生的数据。</string>
+    <string name="storage_info_cp_what">包含：每次 AI 修改文件前保存的旧版本快照，用于「回滚」功能。</string>
+    <string name="storage_info_cp_why">可以直接勾选清理，清理时会同步删除数据库里的快照记录，不会出现「记录还在但文件没了」导致的错误回滚。</string>
+    <string name="storage_info_cache_what">包含：图片预览缓存、临时复制的分享文件、WebView 缓存、日志文件。</string>
+    <string name="storage_info_cache_why">这些随时会自动重建，可放心勾选清理。若显示 0 B，说明当前确实没有缓存文件。</string>
+    <string name="storage_info_other_what">包含：应用设置项（DataStore/SharedPreferences）、数据库目录外的内部数据文件等。</string>
+    <string name="storage_info_other_why">这些包含你的设置（模型配置、供应商 Key 引用、主题等）和运行所需组件，在这里一键清理会导致设置丢失或功能异常，所以不可勾选。</string>
+    <string name="storage_info_apk_why">这是 App 自身的安装包文件，系统不允许应用删除自己的 APK；只有卸载应用才会释放这部分空间。</string>
+    <string name="storage_info_apk_what">包含：Nox 的主安装包与分包。</string>
+    <string name="storage_image_recent_note">刚写入或正在下载 · 暂不列入清理</string>
+    <string name="storage_logs_dir_note">位置：%1$s</string>
 </resources>

@@ -159,6 +159,15 @@ private val SettingsMenuWidth = 320.dp
  */
 private val SettingsTwoPaneMinWidth = 840.dp
 
+/** 从「存储空间」跳出去管理时的页面链：留在这条链上时返回键先回到存储空间。 */
+private val STORAGE_MANAGE_CHAIN = setOf(
+    SettingsSection.Storage,
+    SettingsSection.SessionManagement,
+    SettingsSection.SessionDetail,
+    SettingsSection.Container,
+    SettingsSection.ContainerDownloads
+)
+
 /** 设置页内部二级菜单分区。Menu 为首页菜单，其余为各自的二级页。 */
 internal enum class SettingsSection(@param:StringRes val titleRes: Int) {
     Menu(R.string.settings_title),
@@ -339,6 +348,11 @@ fun SettingsScreen(
     }
     var section by remember(initialSectionKey) {
         mutableStateOf(shortcutEntrySection ?: SettingsSection.Menu)
+    }
+    // 从「存储空间」跳到会话管理/容器页时，返回先回存储空间，而不是退到设置首页。
+    var storageManageReturn by remember { mutableStateOf(false) }
+    LaunchedEffect(section) {
+        if (section !in STORAGE_MANAGE_CHAIN) storageManageReturn = false
     }
     var logReturnSection by remember { mutableStateOf(SettingsSection.Menu) }
     var showLogLevelSheet by remember { mutableStateOf(false) }
@@ -544,17 +558,24 @@ fun SettingsScreen(
         SettingsSection.SkillEditor -> skillEditorReturn
         SettingsSection.SubAgentDetail -> SettingsSection.SubAgents
         SettingsSection.SubAgentEditor -> subAgentEditorReturn
-        SettingsSection.ContainerDownloads -> SettingsSection.Container
+        SettingsSection.ContainerDownloads -> if (storageManageReturn) SettingsSection.Storage else SettingsSection.Container
+        SettingsSection.SessionDetail -> SettingsSection.SessionManagement
         // 插件子页回到插件列表，而不是一路退回设置首页。
         SettingsSection.PluginDetail -> SettingsSection.Plugins
         SettingsSection.PluginStoreDetail -> SettingsSection.Plugins
         SettingsSection.PluginDevDetail -> SettingsSection.Plugins
+        SettingsSection.SessionManagement, SettingsSection.Container ->
+            if (storageManageReturn) SettingsSection.Storage
+            else if (expanded || section == shortcutEntrySection) null else SettingsSection.Menu
         else -> if (expanded || section == shortcutEntrySection) null else SettingsSection.Menu
     }
 
     // 有上一层时系统返回键先回上一层；没有则交还给上层导航。
     BackHandler(enabled = parentSection != null) {
-        parentSection?.let { section = it }
+        parentSection?.let { target ->
+            section = target
+
+        }
     }
 
     // settingsViewModel 为 Activity 级共享实例，每次进入设置页重新扫描技能，反映磁盘增删改。
@@ -813,7 +834,12 @@ fun SettingsScreen(
                     if (!expanded || parentSection != null) {
                         IconButton(onClick = {
                             val parent = parentSection
-                            if (parent != null) section = parent else onNavigateBack()
+                            if (parent != null) {
+                                section = parent
+
+                            } else {
+                                onNavigateBack()
+                            }
                         }) {
                             Icon(FeatherIcons.ArrowLeft, contentDescription = stringResource(R.string.common_back))
                         }
@@ -1514,7 +1540,19 @@ fun SettingsScreen(
                     onSelectFilterModel = { viewModel.setFilterModel(it) },
                     onClearFilters = { viewModel.clearTokenStatsFilters() }
                 )
-                SettingsSection.Storage -> storageViewModel?.let { StorageSectionHost(viewModel = it) }
+                SettingsSection.Storage -> storageViewModel?.let { vm ->
+                    StorageSectionHost(
+                        viewModel = vm,
+                        onOpenManageTarget = { target ->
+                            storageManageReturn = true
+                            section = when (target) {
+                                StorageManageTarget.SessionManagement -> SettingsSection.SessionManagement
+                                StorageManageTarget.Container -> SettingsSection.Container
+                                StorageManageTarget.ContainerDownloads -> SettingsSection.ContainerDownloads
+                            }
+                        }
+                    )
+                }
                 SettingsSection.SessionManagement -> sessionManagementViewModel?.let { vm ->
                     SessionManagementSectionHost(
                         viewModel = vm,

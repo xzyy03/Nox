@@ -237,13 +237,13 @@
     <string name="storage_scanning">Calculating…</string>
     <string name="storage_device_free">%1$s free of %2$s</string>
     <string name="storage_section_breakdown">Breakdown</string>
-    <string name="storage_breakdown_note">Tap a category with an arrow to expand details. Delete sessions to shrink chat history; reset or remove containers and workspaces from their own pages. External folder workspaces live on device storage and are not counted.</string>
+    <string name="storage_breakdown_note">Items marked "Safe to clean" can be checked directly. Tap "?" on other categories to see why and where to manage them.</string>
     <string name="storage_freed">Freed %1$s</string>
     <string name="storage_clean">Clean</string>
     <string name="storage_clean_selected">Clean selected · %1$s</string>
     <string name="storage_clean_confirm_title">Confirm cleanup</string>
     <string name="storage_clean_confirm_selected">The selected items below will be deleted (about %1$s). This cannot be undone.</string>
-    <string name="storage_clean_scope">Only selected local app caches, logs and data in global directories are cleaned. This may affect historical output access or image follow-ups across multiple workspaces. Chat history, workspace files, containers, AI configuration and remote server data are not deleted.</string>
+    <string name="storage_clean_scope">Only the selected items above are removed. Chat messages, workspace code, containers, rules/plugins and referenced images are never touched.</string>
     <string name="storage_category_chat">Chat history</string>
     <string name="storage_category_container">Containers</string>
     <string name="storage_category_container_images">Container images</string>
@@ -2195,4 +2195,77 @@
     <string name="provider_key_test_rate_limited_detail">Upstream rate limited (429). The key may be fine, retry later.</string>
     <string name="chat_share_apk">Share</string>
     <string name="chat_share_preparing">Preparing…</string>
+    <string name="storage_scan_progress">Scanning %1$d/%2$d</string>
+    <string name="storage_status_cleanable">Safe to clean</string>
+    <string name="storage_status_partial">Partially cleanable</string>
+    <string name="storage_status_managed">Manage in its page</string>
+    <string name="storage_status_required">Required · cannot clean</string>
+    <string name="storage_partial_cleanable">Cleanable %1$s</string>
+    <string name="storage_ai_expand_hint">Expand to pick cleanable items</string>
+    <string name="storage_safe_select">Select safe items (cache + logs)</string>
+    <string name="storage_safe_deselect">Deselect safe items</string>
+    <string name="storage_go_manage">Manage</string>
+
+    <string name="storage_clean_unused_images">Unreferenced image archives</string>
+    <string name="storage_clean_unused_images_desc">Rootfs archives no longer used by any container or download record. Running containers are unaffected; you can re-download later.</string>
+    <string name="storage_clean_checkpoints">Checkpoint snapshots</string>
+    <string name="storage_clean_checkpoints_desc">File backups before AI edits. After cleaning you cannot roll back to these snapshots (current files are unaffected).</string>
+
+    <string name="storage_chat_db_main">Database file</string>
+    <string name="storage_chat_db_note">Stores all messages, settings and tool records</string>
+    <string name="storage_chat_db_wal">Unmerged write-ahead log (WAL)</string>
+    <string name="storage_chat_db_wal_note">Merged back automatically at runtime</string>
+    <string name="storage_chat_top_sessions">Top %1$d sessions (by text size)</string>
+    <string name="storage_chat_top_sessions_note">Estimated from message text length; may not sum to total DB size</string>
+
+    <string name="storage_container_reset_hint">Dir %1$s · reset in Container settings</string>
+    <string name="storage_container_core_dir_note">Container system dir (deleting breaks container startup)</string>
+    <string name="storage_container_user_dir_note">Environment caches / installed tools (apk, pip, npm caches)</string>
+
+    <string name="storage_image_in_use_note">Used by a container or download record · delete in Downloads</string>
+    <string name="storage_image_unused_note">Not referenced by any container · safe to clean</string>
+
+    <string name="storage_workspace_manage_hint">Project dir · delete code via terminal or file manager</string>
+    <string name="storage_workspace_subdir_of">Included in "%1$s" above · clean in project dir</string>
+    <string name="storage_other_projects">Other %1$d projects</string>
+    <string name="storage_workspace_loose_files">Loose files in root</string>
+
+    <string name="storage_ai_sub_cleanable_note">Safe to select</string>
+    <string name="storage_ai_builtin_note">Built-in rules/skills/docs · required</string>
+    <string name="storage_ai_plugins_note">Installed plugin data · uninstall in Plugins</string>
+    <string name="storage_ai_config_dir_note">Config/scripts · required runtime data</string>
+
+    <string name="storage_checkpoint_session_note">Rollback snapshots for this session</string>
+    <string name="storage_checkpoint_orphan_note">Leftover snapshots from a deleted session</string>
+
+    <string name="storage_cache_internal">Internal cache (previews, temp files)</string>
+    <string name="storage_cache_external">External cache</string>
+    <string name="storage_cache_code">Code cache</string>
+
+    <string name="storage_other_prefs">App preferences</string>
+    <string name="storage_other_prefs_note">Your settings; deleting resets preferences</string>
+    <string name="storage_other_file_note">Internal data file</string>
+    <string name="storage_apk_base">Base APK</string>
+    <string name="storage_apk_note">App binary, freed only by uninstalling</string>
+
+    <string name="storage_info_chat_what">Contains: all chat messages, tool results, session titles and DB indexes.</string>
+    <string name="storage_info_chat_why">Not cleaned here in one tap because wiping the database also deletes your session list. To reclaim space while keeping sessions, delete old sessions in Session Management.</string>
+    <string name="storage_info_container_what">Contains: container root filesystem (/usr, /lib), installed tools, package caches and /root files.</string>
+    <string name="storage_info_container_why">There is no safe partial-clean boundary inside a container — removing /usr or /lib prevents startup. Use Reset in Container settings if needed (clears installed packages inside the container; ~/workspace is untouched).</string>
+    <string name="storage_info_images_what">Contains: downloaded or imported rootfs archives (.tar.gz).</string>
+    <string name="storage_info_images_why">Archives referenced by a container cannot be selected (needed to reset/extract). Unreferenced archives can be selected above, or managed in Image Downloads.</string>
+    <string name="storage_info_ws_what">Contains: your project code, dependencies (.git, node_modules), build outputs and chat attachments.</string>
+    <string name="storage_info_ws_why">These are your own files, so they cannot be deleted in bulk. Expand to see which project or subdirectory uses the most space and clean it in terminal or file manager.</string>
+    <string name="storage_info_ai_what">Contains: rules, skills, plugin data, oversized tool outputs, vision session caches, scripts and settings.</string>
+    <string name="storage_info_ai_why">Rules, skills and plugin configs are required. Expand this category to select cleanable items: Tool output archive and Vision session cache.</string>
+    <string name="storage_info_cp_what">Contains: file snapshots taken before AI edits, used by the rollback feature.</string>
+    <string name="storage_info_cp_why">Safe to select: database snapshot records are removed together with files so rollback never references missing files.</string>
+    <string name="storage_info_cache_what">Contains: image preview cache, temporary shared copies, WebView cache and log files.</string>
+    <string name="storage_info_cache_why">These rebuild automatically and are safe to clean. 0 B means no cache is currently present.</string>
+    <string name="storage_info_other_what">Contains: app preferences (DataStore/SharedPreferences) and internal data files.</string>
+    <string name="storage_info_other_why">These hold your settings and required runtime components; bulk cleaning would reset settings or break features, so they are not selectable.</string>
+    <string name="storage_info_apk_why">The app cannot delete its own installed APK; uninstalling is the only way to free this space.</string>
+    <string name="storage_info_apk_what">Contains: Nox base APK and split APKs.</string>
+    <string name="storage_image_recent_note">Recently written or still downloading · not cleanable yet</string>
+    <string name="storage_logs_dir_note">Location: %1$s</string>
 </resources>
