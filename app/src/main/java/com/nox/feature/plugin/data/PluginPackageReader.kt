@@ -35,10 +35,13 @@ sealed interface PackageReadResult {
 class PluginPackageReader(private val limits: Limits = Limits()) {
 
     data class Limits(
-        val maxArchiveBytes: Long = 16L * 1024 * 1024,
-        val maxEntries: Int = 512,
-        val maxEntryBytes: Long = 4L * 1024 * 1024,
-        val maxTotalBytes: Long = 32L * 1024 * 1024
+        // 限额放宽到对正常插件几乎无感：字体包、离线资源、内置模型动辄几十 MB，
+        // 原先的 16MB 包上限 / 4MB 单文件 / 32MB 总量把正常插件全拦了。
+        // 仍保留防恶意压缩炸弹撑爆磁盘的兜底（512MB 包 / 256MB 单文件 / 2GB 总量）。
+        val maxArchiveBytes: Long = 512L * 1024 * 1024,
+        val maxEntries: Int = 20_000,
+        val maxEntryBytes: Long = 256L * 1024 * 1024,
+        val maxTotalBytes: Long = 2L * 1024 * 1024 * 1024
     )
 
     private class Rejected(val error: PluginError) : Exception(null, null, false, false)

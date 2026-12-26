@@ -153,20 +153,27 @@ class PluginIndexClient @Inject constructor(
         if (asset.size > MAX_ARCHIVE_BYTES) {
             throw PluginIndexException("资产超过上限: ${asset.size}")
         }
+        // 流式落盘，不把几百 MB 的插件包全读进内存
         val maxBytes = if (asset.size > 0) asset.size else MAX_ARCHIVE_BYTES
         val urls = candidates ?: rankCandidates(asset)
 
         val failures = mutableListOf<String>()
         for (candidate in urls) {
-            val result = runCatching {
-                getBytes(candidate, maxBytes, noCache = true, onProgress = onProgress)
+            val tmpFile = File(context.cacheDir, "plugin-dl-${System.nanoTime()}.zip")
+            val dlResult = runCatching {
+                downloadToFile(candidate, tmpFile, maxBytes, onProgress)
             }
-            result.getOrNull()?.let { bytes ->
-                val file = File(context.cacheDir, "plugin-${sha256(bytes).take(16)}.zip")
-                file.writeBytes(bytes)
-                return@withContext DownloadedPluginPackage(file, asset)
+            val shaHex = dlResult.getOrNull()
+            if (shaHex != null) {
+                val finalFile = File(context.cacheDir, "plugin-${shaHex.take(16)}.zip")
+                if (!tmpFile.renameTo(finalFile)) {
+                    tmpFile.copyTo(finalFile, overwrite = true)
+                    tmpFile.delete()
+                }
+                return@withContext DownloadedPluginPackage(finalFile, asset)
             }
-            failures += (result.exceptionOrNull()?.message ?: "未知错误").take(120)
+            tmpFile.delete()
+            failures += (dlResult.exceptionOrNull()?.message ?: "未知错误").take(120)
         }
         throw PluginIndexException(
             if (failures.isEmpty()) "没有可用的下载地址"
@@ -222,6 +229,44 @@ class PluginIndexClient @Inject constructor(
             } catch (e: Exception) {
                 throw NoMatchingReleaseException("GitHub Release 响应解析失败")
             }
+        }
+    }
+
+    /** 流式下载到文件并计算 SHA-256，超过 [maxBytes] 即中止并清理临时文件。 */
+    private fun downloadToFile(
+        url: String,
+        dest: File,
+        maxBytes: Long,
+        onProgress: ((Long, Long) -> Unit)?
+    ): String {
+        val builder = Request.Builder().url(url).header("User-Agent", "aicode-plugin-index")
+        http.newCall(builder.build()).execute().use { response ->
+            if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+            val body = response.body ?: throw IOException("空响应")
+            val declared = body.contentLength()
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            var total = 0L
+            var lastReported = 0L
+            body.byteStream().use { input ->
+                dest.outputStream().use { out ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        total += read
+                        if (total > maxBytes) throw IOException("内容超过大小上限")
+                        digest.update(buffer, 0, read)
+                        out.write(buffer, 0, read)
+                        if (onProgress != null && total - lastReported >= 256 * 1024) {
+                            lastReported = total
+                            onProgress(total, declared)
+                        }
+                    }
+                }
+            }
+            if (onProgress != null) onProgress(total, declared)
+            if (dest.length() <= 0L) throw IOException("下载文件为空")
+            return digest.digest().joinToString("") { "%02x".format(it) }
         }
     }
 
@@ -299,6 +344,6 @@ class PluginIndexClient @Inject constructor(
     private companion object {
         const val GITHUB_API = "https://api.github.com"
         const val MAX_INDEX_BYTES = 2L * 1024 * 1024
-        const val MAX_ARCHIVE_BYTES = 16L * 1024 * 1024
+        const val MAX_ARCHIVE_BYTES = 512L * 1024 * 1024
     }
 }

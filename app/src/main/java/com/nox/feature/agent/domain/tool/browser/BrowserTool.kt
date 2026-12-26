@@ -33,11 +33,11 @@ class BrowserTool @Inject constructor(
         const val DEFAULT_WAIT_TIMEOUT_MS = 10_000L
         const val DEFAULT_BACKBONE_DEPTH = 15
         const val DEFAULT_SCREENSHOT_DIR = "~/workspace/.nox/browser-screenshots"
-        val READ_ONLY_ACTIONS = setOf("getText", "getHtml", "getBackbone", "screenshot", "console", "wait", "listTabs")
+        val READ_ONLY_ACTIONS = setOf("getText", "getHtml", "getBackbone", "screenshot", "console", "wait", "listTabs", "capture_status", "capture_list", "capture_detail", "script_list")
     }
 
     override val name = "browser"
-    override val description = "控制内置浏览器执行自动化操作，支持多标签与后台运行。" +
+    override val description = "控制内置浏览器执行自动化操作、网络抓包与 JS 脚本注入。" +
         "需查看页面视觉内容时显式调用 action=\"screenshot\"。"
     override val capabilities = setOf(ToolCapability.NETWORK_READ, ToolCapability.NETWORK_WRITE)
 
@@ -45,13 +45,15 @@ class BrowserTool @Inject constructor(
         "navigate", "evaluate", "click", "fill", "select", "hover", "press",
         "getText", "getHtml", "getBackbone", "screenshot", "console",
         "wait", "scroll", "dialog", "back", "forward", "reload",
-        "newTab", "closeTab", "selectTab", "listTabs"
+        "newTab", "closeTab", "selectTab", "listTabs",
+        "capture_start", "capture_stop", "capture_status", "capture_list", "capture_detail", "capture_clear",
+        "script_list", "script_add", "script_set_enabled", "script_remove"
     )
 
     private val actionSchema: Map<String, Any> = mapOf(
         "type" to "string",
         "enum" to actionEnum,
-        "description" to "操作类型。navigate=导航 URL; evaluate=执行 JS; click/fill/hover/press=交互(兼容 React); select=下拉选择; getText/getHtml=提取内容; getBackbone=无障碍树(role/name/ref); screenshot=截图; console=控制台日志; wait=等待条件; scroll=滚动; dialog=处理网页 confirm/prompt（仅面板不可见时使用，面板可见时由用户处理）; back/forward/reload=导航控制; newTab/closeTab/selectTab/listTabs=标签页管理"
+        "description" to "操作类型。网络抓包：capture_start(开抓包,clear可选清空)/capture_stop(关抓包)/capture_status/capture_list(urlContains/limit/onlyXhr过滤)/capture_detail(按captureId看完整报文)/capture_clear；自动脚本：script_list/script_add(name,matchPattern,script)/script_set_enabled(scriptId,enabled)/script_remove(scriptId)；其余：navigate=导航 URL; evaluate=执行 JS; click/fill/hover/press=交互(兼容 React); select=下拉选择; getText/getHtml=提取内容; getBackbone=无障碍树(role/name/ref); screenshot=截图; console=控制台日志; wait=等待条件; scroll=滚动; dialog=处理网页 confirm/prompt（仅面板不可见时使用，面板可见时由用户处理）; back/forward/reload=导航控制; newTab/closeTab/selectTab/listTabs=标签页管理"
     )
 
     override val parameters = mapOf(
@@ -72,12 +74,20 @@ class BrowserTool @Inject constructor(
         "condition" to ToolParameter("condition", ParameterType.STRING,
             "wait: 等待条件。text=登录(精确匹配) / text*=登录(包含匹配) / selector=#result(CSS存在) / domStable(DOM稳定)", false),
         "timeout" to ToolParameter("timeout", ParameterType.INTEGER, "wait: 超时毫秒，默认 10000", false),
-        "maxDepth" to ToolParameter("maxDepth", ParameterType.INTEGER, "getBackbone: 无障碍树最大深度，默认 15", false)
+        "maxDepth" to ToolParameter("maxDepth", ParameterType.INTEGER, "getBackbone: 无障碍树最大深度，默认 15", false),
+        "urlContains" to ToolParameter("urlContains", ParameterType.STRING, "capture_list: 按 URL 子串过滤抓包记录", false),
+        "limit" to ToolParameter("limit", ParameterType.INTEGER, "capture_list: 最多返回条数，默认 50", false),
+        "onlyXhr" to ToolParameter("onlyXhr", ParameterType.BOOLEAN, "capture_list: 只列 fetch/XHR 接口请求，默认 false", false),
+        "captureId" to ToolParameter("captureId", ParameterType.INTEGER, "capture_detail: 要查看详情的抓包记录 id（capture_list 返回的 id）", false),
+        "name" to ToolParameter("name", ParameterType.STRING, "script_add: 自动脚本名称", false),
+        "matchPattern" to ToolParameter("matchPattern", ParameterType.STRING, "script_add: URL 匹配子串（如 example.com），* 表示所有页面", false),
+        "scriptId" to ToolParameter("scriptId", ParameterType.STRING, "script_set_enabled/script_remove: 自动脚本 id（script_list 返回的 id）", false),
+        "enabled" to ToolParameter("enabled", ParameterType.BOOLEAN, "script_set_enabled: 是否启用该脚本（true 开启 / false 关闭）", false)
     )
 
     override fun toJsonSchema(): Map<String, Any> {
-        val intKeys = setOf("timeout", "maxDepth")
-        val boolKeys = setOf("accept", "clear")
+        val intKeys = setOf("timeout", "maxDepth", "limit", "captureId")
+        val boolKeys = setOf("accept", "clear", "onlyXhr", "enabled")
         val properties = LinkedHashMap<String, Any>()
         properties["action"] = actionSchema
         for ((key, param) in parameters) {
@@ -365,6 +375,144 @@ class BrowserTool @Inject constructor(
                     "url" to JsonPrimitive(url),
                     "title" to JsonPrimitive(browserManager.getTitle(targetTabId))
                 ), tabId = targetTabId)
+            }
+
+            "capture_start" -> {
+                val clear = args["clear"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: false
+                if (clear) browserManager.devTools.clearCaptures()
+                browserManager.setCaptureEnabled(true)
+                buildOk(action, mapOf(
+                    "captureEnabled" to JsonPrimitive(true),
+                    "hint" to JsonPrimitive("抓包已开启。可调用 browser(navigate=...) 打开目标网站或触发页面操作，再用 capture_list 读取抓到的接口请求。")
+                ))
+            }
+
+            "capture_stop" -> {
+                browserManager.setCaptureEnabled(false)
+                buildOk(action, mapOf(
+                    "captureEnabled" to JsonPrimitive(false),
+                    "savedCount" to JsonPrimitive(browserManager.devTools.captures.value.size)
+                ))
+            }
+
+            "capture_status" -> {
+                val enabled = browserManager.devTools.captureEnabled.value
+                buildOk(action, mapOf(
+                    "captureEnabled" to JsonPrimitive(enabled),
+                    "totalCaptures" to JsonPrimitive(browserManager.devTools.captures.value.size)
+                ))
+            }
+
+            "capture_list" -> {
+                val urlFilter = args["urlContains"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                val limit = (args["limit"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 50).coerceIn(1, 200)
+                val onlyXhr = args["onlyXhr"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: false
+                val list = browserManager.devTools.captures.value.asReversed().filter { e ->
+                    (!onlyXhr || e.kind == "xhr" || e.kind == "fetch") &&
+                        (urlFilter.isEmpty() || e.url.contains(urlFilter, ignoreCase = true))
+                }.take(limit)
+                buildOk(action, mapOf(
+                    "total" to JsonPrimitive(list.size),
+                    "captureEnabled" to JsonPrimitive(browserManager.devTools.captureEnabled.value),
+                    "items" to JsonArray(list.map { e ->
+                        JsonObject(mapOf(
+                            "id" to JsonPrimitive(e.id),
+                            "method" to JsonPrimitive(e.method),
+                            "status" to JsonPrimitive(e.statusCode),
+                            "kind" to JsonPrimitive(e.kind),
+                            "durationMs" to JsonPrimitive(e.durationMs),
+                            "url" to JsonPrimitive(e.url),
+                            "hasResponseBody" to JsonPrimitive(e.responseBody.isNotBlank())
+                        ))
+                    })
+                ))
+            }
+
+            "capture_detail" -> {
+                val cid = args["captureId"]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
+                    ?: return@executeAction ToolResult.Error("capture_detail 需要提供 captureId", "MISSING_CAPTURE_ID")
+                val e = browserManager.devTools.captures.value.firstOrNull { it.id == cid }
+                    ?: return@executeAction ToolResult.Error("找不到 id=$cid 的抓包记录，请先用 capture_list 查询", "CAPTURE_NOT_FOUND")
+                buildOk(action, mapOf(
+                    "id" to JsonPrimitive(e.id),
+                    "method" to JsonPrimitive(e.method),
+                    "status" to JsonPrimitive(e.statusCode),
+                    "url" to JsonPrimitive(e.url),
+                    "durationMs" to JsonPrimitive(e.durationMs),
+                    "requestHeaders" to JsonPrimitive(e.requestHeaders.take(4000)),
+                    "requestBody" to JsonPrimitive(e.requestBody.take(20000)),
+                    "responseHeaders" to JsonPrimitive(e.responseHeaders.take(6000)),
+                    "responseBody" to JsonPrimitive(e.responseBody.take(30000))
+                ))
+            }
+
+            "capture_clear" -> {
+                browserManager.devTools.clearCaptures()
+                buildOk(action, mapOf("cleared" to JsonPrimitive(true)))
+
+            }
+
+            "script_list" -> {
+                val list = browserManager.devTools.scripts.value
+                buildOk(action, mapOf(
+                    "count" to JsonPrimitive(list.size),
+                    "scripts" to JsonArray(list.map { sc ->
+                        JsonObject(mapOf(
+                            "id" to JsonPrimitive(sc.id),
+                            "name" to JsonPrimitive(sc.name),
+                            "matchPattern" to JsonPrimitive(sc.matchPattern),
+                            "enabled" to JsonPrimitive(sc.enabled),
+                            "code" to JsonPrimitive(sc.code)
+                        ))
+                    })
+                ))
+            }
+
+            "script_add" -> {
+                val code = args["script"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                if (code.isBlank()) return@executeAction ToolResult.Error("script_add 需要提供 script（JS 代码）", "MISSING_SCRIPT")
+                val item = com.nox.feature.browser.presentation.BrowserScriptItem(
+                    id = "s${System.currentTimeMillis()}",
+                    name = args["name"]?.jsonPrimitive?.contentOrNull?.trim()?.ifBlank { null } ?: "AI 脚本",
+                    matchPattern = args["matchPattern"]?.jsonPrimitive?.contentOrNull?.trim()?.ifBlank { "*" } ?: "*",
+                    code = code,
+                    enabled = true
+                )
+                browserManager.devTools.upsertScript(item)
+                browserManager.refreshScriptsToTabs()
+                // 同时立即在当前页面执行一次（先打防重标记，避免 onPageFinished 兜底再跑一遍）
+                browserManager.evaluateJavaScript(browserManager.devTools.autoScriptDedupMarkerScript())
+                val execResult = browserManager.executeUserScript(code)
+                buildOk(action, mapOf(
+                    "scriptId" to JsonPrimitive(item.id),
+                    "enabled" to JsonPrimitive(true),
+                    "ranOnCurrentPage" to JsonPrimitive(true),
+                    "result" to JsonPrimitive(execResult.take(4000)),
+                    "hint" to JsonPrimitive("脚本已保存并开启自动注入（下次打开匹配页面自动执行），并已在本页执行了一次。关闭用 script_set_enabled(scriptId, enabled=false)。")
+                ))
+            }
+
+            "script_set_enabled" -> {
+                val sid = args["scriptId"]?.jsonPrimitive?.contentOrNull?.trim()
+                    ?: return@executeAction ToolResult.Error("script_set_enabled 需要提供 scriptId", "MISSING_SCRIPT_ID")
+                val target = browserManager.devTools.scripts.value.firstOrNull { it.id == sid }
+                    ?: return@executeAction ToolResult.Error("找不到 id=$sid 的脚本，请先用 script_list 查询", "SCRIPT_NOT_FOUND")
+                val enabled = args["enabled"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: !target.enabled
+                if (enabled != target.enabled) browserManager.devTools.toggleScript(sid)
+                browserManager.refreshScriptsToTabs()
+                buildOk(action, mapOf(
+                    "scriptId" to JsonPrimitive(sid),
+                    "enabled" to JsonPrimitive(enabled),
+                    "note" to JsonPrimitive(if (!enabled) "已停止后续自动注入（已注入到当前 DOM 的改动可能需要刷新页面才能完全还原）" else "已开启自动注入")
+                ))
+            }
+
+            "script_remove" -> {
+                val sid = args["scriptId"]?.jsonPrimitive?.contentOrNull?.trim()
+                    ?: return@executeAction ToolResult.Error("script_remove 需要提供 scriptId", "MISSING_SCRIPT_ID")
+                browserManager.devTools.deleteScript(sid)
+                browserManager.refreshScriptsToTabs()
+                buildOk(action, mapOf("scriptId" to JsonPrimitive(sid), "removed" to JsonPrimitive(true)))
             }
 
             else -> ToolResult.Error("未知的 action：$action", "UNKNOWN_ACTION")

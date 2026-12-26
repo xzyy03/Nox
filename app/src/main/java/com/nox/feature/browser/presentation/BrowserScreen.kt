@@ -153,6 +153,8 @@ fun BrowserScreen(
     val menuSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var showCustomUaDialog by rememberSaveable { mutableStateOf(false) }
+    var showCaptureSheet by rememberSaveable { mutableStateOf(false) }
+    var showScriptsSheet by rememberSaveable { mutableStateOf(false) }
 
     var isEditingAddress by rememberSaveable { mutableStateOf(false) }
 
@@ -391,7 +393,31 @@ fun BrowserScreen(
                     }
                     showMenuSheet = false
                 }
+            },
+            onOpenCapture = {
+                showMenuSheet = false
+                showCaptureSheet = true
+            },
+            onOpenScripts = {
+                showMenuSheet = false
+                showScriptsSheet = true
             }
+        )
+    }
+
+    if (showCaptureSheet) {
+        BrowserNetworkCaptureSheet(
+            browserManager = browserManager,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            onDismiss = { showCaptureSheet = false }
+        )
+    }
+
+    if (showScriptsSheet) {
+        BrowserScriptsSheet(
+            browserManager = browserManager,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            onDismiss = { showScriptsSheet = false }
         )
     }
 
@@ -766,7 +792,9 @@ private fun BrowserMenuSheet(
     onDismiss: () -> Unit,
     onToggleNightMode: () -> Unit,
     onToggleDevTools: () -> Unit,
-    onSelectUaPreset: (BrowserUserAgentPreset) -> Unit
+    onSelectUaPreset: (BrowserUserAgentPreset) -> Unit,
+    onOpenCapture: () -> Unit,
+    onOpenScripts: () -> Unit
 ) {
     // 菜单层级：0 = 一级主菜单，1 = 二级 UA 场景选择菜单
     var menuLevel by rememberSaveable { mutableStateOf(0) }
@@ -870,6 +898,26 @@ private fun BrowserMenuSheet(
                             )
                         },
                         onClick = { menuLevel = 1 }
+                    )
+
+                    SettingsDivider()
+
+                    // 4. 网络抓包（记录接口请求/响应、导出 JSON）
+                    SettingsRow(
+                        icon = FeatherIcons.Sliders,
+                        title = "网络抓包",
+                        subtitle = "查看接口请求头、响应体与耗时，支持导出",
+                        onClick = onOpenCapture
+                    )
+
+                    SettingsDivider()
+
+                    // 5. JS 脚本注入（立即执行 + 自动脚本）
+                    SettingsRow(
+                        icon = FeatherIcons.Code,
+                        title = "JS 脚本注入",
+                        subtitle = "立即运行 JS，或设置打开网页自动执行脚本",
+                        onClick = onOpenScripts
                     )
                 }
             } else {

@@ -21,6 +21,7 @@ import android.webkit.JsResult
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
@@ -244,6 +245,11 @@ class BrowserManager @Inject constructor(
     private val _state = MutableStateFlow(BrowserState())
     val state: StateFlow<BrowserState> = _state.asStateFlow()
 
+    /** 内置浏览器的抓包与 JS 注入工具（跨标签共享，生命周期与 BrowserManager 一致）。 */
+    val devTools by lazy {
+        com.nox.feature.browser.presentation.BrowserDevTools(appContext)
+    }
+
     init {
         val savedPresetId = prefs.getString("ua_preset", BrowserUserAgentPreset.DEFAULT.id)
         currentUaPreset = BrowserUserAgentPreset.fromId(savedPresetId)
@@ -350,13 +356,41 @@ class BrowserManager @Inject constructor(
     private fun configureWebView(wv: WebView, tabId: String) {
         val tabHolderRef = { findTab(tabId) }
 
+        devTools.attachToWebView(wv, tabId) { msg ->
+            devTools.onJsCaptureEvent(msg)
+        }
         wv.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                if (request != null && devTools.captureEnabled.value) {
+                    runCatching {
+                        devTools.addNativeRequest(
+                            request.method ?: "GET",
+                            request.url?.toString().orEmpty(),
+                            request.isForMainFrame
+                        )
+                    }
+                }
+                return null // 不拦截任何请求，只记录，保持网页原样加载
+            }
+
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 val tab = tabHolderRef() ?: return
                 tab.loading = true
                 tab.url = url.orEmpty()
                 tab.title = ""
                 tab.error = null
+                if (view != null && url != null) {
+                    // 支持 document-start 的 WebView 已按新 URL 刷新注入脚本；不支持则走 onPageStarted 兜底注入
+                    devTools.onTabUrlChanged(view, tabId, url)
+                    val hook = devTools.buildPageStartHookScript()
+                    val autoJs = devTools.buildCombinedScriptForUrl(url)
+                    val script = listOf(hook, autoJs).filter { it.isNotBlank() }.joinToString("\n")
+                    if (script.isNotBlank() &&
+                        !androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT)
+                    ) {
+                        view.evaluateJavascript(script, null)
+                    }
+                }
                 view?.setBackgroundColor(if (nightMode) NIGHT_BG_COLOR else Color.WHITE)
                 if (view != null && nightMode) applyNightModeTo(view)
                 publishState()
@@ -367,6 +401,11 @@ class BrowserManager @Inject constructor(
                 tab.loading = false
                 tab.url = url.orEmpty()
                 if (view != null && nightMode) applyNightModeTo(view)
+                if (view != null && url != null) {
+                    // 兜底再执行一次：内部 __noxAutoJsRanFor 已防重，SPA 同文档跳转也能补执行
+                    val autoJs = devTools.buildCombinedScriptForUrl(url)
+                    if (autoJs.isNotBlank()) view.evaluateJavascript(autoJs, null)
+                }
                 if (view != null && tab.devToolsOpen) injectEruda(view, autoShow = false)
                 val finish = {
                     tab.loadDeferred?.complete(Result.success(url.orEmpty()))
@@ -749,6 +788,55 @@ class BrowserManager @Inject constructor(
             })()
         """.trimIndent()
         wv.evaluateJavascript(js, null)
+    }
+
+    /** 开关网络抓包：立即对现有所有标签页刷新注入 hook，无需手动刷新网页。 */
+    suspend fun setCaptureEnabled(enabled: Boolean) = withContext(Dispatchers.Main) {
+        devTools.setCaptureEnabled(enabled)
+        tabs.forEach { tab ->
+            runCatching {
+                devTools.refreshDocumentStartScripts(tab.webView, tab.id, tab.url)
+                if (enabled) {
+                    tab.webView.evaluateJavascript(devTools.buildPageStartHookScript(), null)
+                }
+            }
+        }
+    }
+
+    /** 脚本配置或开关变化后，把当前启用脚本同步到各标签页（切到主线程操作 WebView，后台 AI 调用也安全）。 */
+    suspend fun refreshScriptsToTabs() = withContext(Dispatchers.Main) {
+        tabs.forEach { tab ->
+            runCatching {
+                devTools.refreshDocumentStartScripts(tab.webView, tab.id, tab.url)
+            }
+        }
+    }
+
+    /** 立即在当前页面执行用户输入的 JS 脚本（复用已有的 Promise 桥接通道），返回 JSON 结果字符串。 */
+    suspend fun executeUserScript(code: String): String {
+        return try {
+            // evaluateJavaScript 内置了对单表达式的 return 补全与 Promise 等待；
+            // 对多行语句体，若用户没写 return，尝试把最后一个顶层分号后的表达式包成 return 以便返回结果。
+            val prepared = prepareUserScriptWithReturn(code)
+            evaluateJavaScript(prepared)?.takeIf { it.isNotBlank() } ?: "null"
+        } catch (e: Exception) {
+            "执行出错: ${e.message ?: e.javaClass.simpleName}"
+        }
+    }
+
+    private fun prepareUserScriptWithReturn(code: String): String {
+        val t = code.trim()
+        if (t.isEmpty() || isExpressionScript(t)) return code
+        if (Regex("""\breturn\b""").containsMatchIn(t)) return code
+        val lastSemi = t.lastIndexOf(';')
+        if (lastSemi in 0 until t.length - 1) {
+            val head = t.substring(0, lastSemi + 1)
+            val tail = t.substring(lastSemi + 1).trim().removeSuffix(";").trim()
+            if (tail.isNotEmpty() && !tail.startsWith("if") && !tail.startsWith("for") && !tail.startsWith("function")) {
+                return "$head\nreturn ($tail);"
+            }
+        }
+        return code
     }
 
     suspend fun toggleDevTools(tabId: String? = null): Boolean = withContext(Dispatchers.Main) {
