@@ -2268,4 +2268,7 @@
     <string name="storage_info_apk_what">Contains: Nox base APK and split APKs.</string>
     <string name="storage_image_recent_note">Recently written or still downloading · not cleanable yet</string>
     <string name="storage_logs_dir_note">Location: %1$s</string>
+    <string name="welcome_quote_loading">Loading quote…</string>
+    <string name="welcome_quote_tap_hint">Tap for a quote</string>
+    <string name="provider_api_key_optional_hint">Optional for custom base URLs</string>
 </resources>

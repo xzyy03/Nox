@@ -750,7 +750,8 @@ class OpenAIAdapter @Inject constructor(
     }
 
     private fun webSocketRequest(): Request {
-        val headers = linkedMapOf("Authorization" to "Bearer $apiKey")
+        val headers = linkedMapOf<String, String>()
+        if (apiKey.isNotBlank()) headers["Authorization"] = "Bearer $apiKey"
         extraHeaders().forEach { (name, value) ->
             headers.keys.firstOrNull { it.equals(name, ignoreCase = true) }?.let(headers::remove)
             headers[name] = value

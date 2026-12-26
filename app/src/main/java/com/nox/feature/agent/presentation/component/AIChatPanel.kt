@@ -1773,9 +1773,11 @@ fun AIChatPanel(
                         }
                     }
                 } else if (messages.isEmpty()) {
-                    // 空会话不放引导文案；有插件声明 chat.welcome 槽位时按行列出入口。
+                    // 空会话显示小猫 + 一言欢迎页（点文字换一句）；有插件声明 chat.welcome 槽位时入口列在其上方。
                     if (welcomePluginEntries.isEmpty()) {
-                        Box(modifier = Modifier.fillMaxSize())
+                        CatWelcomeContent(
+                            bottomReserve = with(LocalDensity.current) { inputBarReservePx.toDp() }
+                        )
                     } else {
                         Column(
                             modifier = Modifier

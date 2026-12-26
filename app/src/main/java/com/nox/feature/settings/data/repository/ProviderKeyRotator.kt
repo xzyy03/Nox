@@ -63,7 +63,8 @@ class ProviderKeyRotator @Inject constructor() {
      */
     fun activeKey(config: AIProviderConfig, sessionId: String?): String? {
         val keys = config.effectiveApiKeys
-        if (keys.isEmpty()) return null
+        // 无 Key 配置（如本地/内网网关）返回空串，让请求不带鉴权头正常发出；null 只表示「有 Key 但全部冷却中」。
+        if (keys.isEmpty()) return ""
         synchronized(lock) {
             setups[config.id] = KeySetup(
                 keys = keys,
@@ -88,7 +89,7 @@ class ProviderKeyRotator @Inject constructor() {
      */
     fun currentKey(config: AIProviderConfig): String? {
         val keys = config.effectiveApiKeys
-        if (keys.isEmpty()) return null
+        if (keys.isEmpty()) return ""
         synchronized(lock) {
             val last = lastSelected[config.id]
             if (last != null && keys.any { it.value == last } && !isCoolingDown(config.id, last)) return last

@@ -506,6 +506,7 @@ fun ProviderEditorScreen(
                         if (!multiKeyEnabled) {
                             ProviderTextFieldRow(
                                 label = stringResource(R.string.provider_api_key),
+                                placeholder = stringResource(R.string.provider_api_key_optional_hint),
                                 value = apiKey,
                                 onValueChange = { apiKey = it },
                                 visualTransformation = if (apiKeyVisible) {

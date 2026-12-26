@@ -74,7 +74,9 @@ class ModelApiService @Inject constructor(
         var capturedUrl = ""
         var capturedHeaders: Map<String, String> = emptyMap()
         runCatching {
-            if (apiKey.isBlank()) error(context.getString(R.string.provider_api_key_required))
+            if (apiKey.isBlank() && !isKeyOptionalUrl(type, baseUrl)) {
+                error(context.getString(R.string.provider_api_key_required))
+            }
 
             val modelsPath = if (type == ProviderType.GEMINI) "v1beta/models" else "v1/models"
             val url = if (useFullUrl) baseUrl else joinUrl(baseUrl, modelsPath)
@@ -272,7 +274,9 @@ class ModelApiService @Inject constructor(
         var capturedHeaders: Map<String, String> = emptyMap()
         var capturedBody = ""
         try {
-            if (apiKey.isBlank()) error(context.getString(R.string.provider_api_key_required))
+            if (apiKey.isBlank() && !isKeyOptionalUrl(type, baseUrl)) {
+                error(context.getString(R.string.provider_api_key_required))
+            }
 
             val (url, payload) = when (type) {
                 ProviderType.ANTHROPIC -> {
@@ -398,11 +402,14 @@ class ModelApiService @Inject constructor(
     private fun Request.Builder.applyAuth(apiKey: String, type: ProviderType): Request.Builder =
         when (type) {
             ProviderType.ANTHROPIC -> this
-                .header("x-api-key", apiKey)
-                .header("anthropic-version", "2023-06-01")
+                .apply {
+                    if (apiKey.isNotBlank()) header("x-api-key", apiKey)
+                    header("anthropic-version", "2023-06-01")
+                }
             ProviderType.GEMINI -> this
-                .header("x-goog-api-key", apiKey)
-            else -> this.header("Authorization", "Bearer $apiKey")
+                .apply { if (apiKey.isNotBlank()) header("x-goog-api-key", apiKey) }
+            else -> this
+                .apply { if (apiKey.isNotBlank()) header("Authorization", "Bearer $apiKey") }
         }
 
     /**
@@ -423,6 +430,18 @@ class ModelApiService @Inject constructor(
                 header(name, value)
             }
         }
+
+    /** 自定义接口地址允许无 Key；官方默认地址必须带 Key。 */
+    private fun isKeyOptionalUrl(type: ProviderType, baseUrl: String): Boolean {
+        val clean = baseUrl.trim().trimEnd('/').lowercase()
+        if (clean.isEmpty()) return false
+        val official = when (type) {
+            ProviderType.ANTHROPIC -> "https://api.anthropic.com"
+            ProviderType.GEMINI -> "https://generativelanguage.googleapis.com"
+            ProviderType.OPENAI -> "https://api.openai.com"
+        }
+        return clean != official
+    }
 
     /** 转成安全的 JSON 字符串字面量（含引号、正确转义）。 */
     private fun String.jsonStr(): String = JsonPrimitive(this).toString()

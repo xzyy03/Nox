@@ -263,12 +263,20 @@ object AgentModule {
             })
             .addInterceptor { chain ->
                 val request = chain.request()
-                val finalRequest = if (request.header("User-Agent") != null) {
-                    request
-                } else {
-                    request.newBuilder().header("User-Agent", userAgent).build()
+                val builder = request.newBuilder()
+                if (request.header("User-Agent") == null) {
+                    builder.header("User-Agent", userAgent)
                 }
-                chain.proceed(finalRequest)
+                // 无 Key 自定义供应商：Retrofit @Header 传入空字符串会产生 "Bearer " 或空的 x-api-key，
+                // 很多网关 / 本地服务遇到空 token 会直接报 401。这里把空鉴权头剥掉，按匿名请求发出。
+                request.header("Authorization")?.let { auth ->
+                    if (auth.startsWith("Bearer") && auth.removePrefix("Bearer").isBlank()) {
+                        builder.removeHeader("Authorization")
+                    }
+                }
+                if (request.header("x-api-key")?.isBlank() == true) builder.removeHeader("x-api-key")
+                if (request.header("x-goog-api-key")?.isBlank() == true) builder.removeHeader("x-goog-api-key")
+                chain.proceed(builder.build())
             }
             .build()
     }

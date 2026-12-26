@@ -73,8 +73,28 @@ data class AIProviderConfig(
             listOf(ProviderKey(apiKey)).filter { it.value.isNotBlank() }
         }
 
-    /** 是否已配置至少一个可用 Key。插件提供商默认带占位 Key，使用者可改成服务要求的凭据。 */
-    val hasUsableApiKey: Boolean get() = effectiveApiKeys.isNotEmpty()
+    /**
+     * 是否具备发起请求的条件。
+     *
+     * 自定义接口地址（baseUrl 不是该类型的官方默认地址，例如本地 Ollama、内网网关、自建反代）
+     * 常常免 Key：没填 Key 也允许保存与发起请求，发送时不会携带空的 Authorization 头。
+     * 官方默认地址（api.openai.com 等）仍然要求必须填 Key，避免漏填时发出注定 401 的请求。
+     */
+    val hasUsableApiKey: Boolean
+        get() = effectiveApiKeys.isNotEmpty() || isKeyOptionalEndpoint
+
+    /** 是否属于「可以不填 Key」的自定义接口地址。 */
+    val isKeyOptionalEndpoint: Boolean
+        get() {
+            val clean = baseUrl.trim().trimEnd('/').lowercase()
+            val official = when (type) {
+                ProviderType.ANTHROPIC -> "https://api.anthropic.com"
+                ProviderType.GEMINI -> "https://generativelanguage.googleapis.com"
+                ProviderType.OPENAI -> "https://api.openai.com"
+            }
+            // 为空时编辑器保存会回落到官方默认地址，同样视为官方地址（需 Key）。
+            return clean.isNotEmpty() && clean != official
+        }
 
     /** 实际生效的切换状态码：留空回退默认集合。 */
     val effectiveKeySwitchStatusCodes: Set<Int>

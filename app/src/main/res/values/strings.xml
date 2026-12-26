@@ -2468,4 +2468,7 @@
     <string name="storage_info_apk_what">包含：Nox 的主安装包与分包。</string>
     <string name="storage_image_recent_note">刚写入或正在下载 · 暂不列入清理</string>
     <string name="storage_logs_dir_note">位置：%1$s</string>
+    <string name="welcome_quote_loading">一言加载中…</string>
+    <string name="welcome_quote_tap_hint">轻触获取一言</string>
+    <string name="provider_api_key_optional_hint">自定义接口地址可留空</string>
 </resources>
