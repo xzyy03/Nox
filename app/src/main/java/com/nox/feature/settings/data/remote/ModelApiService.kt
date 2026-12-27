@@ -248,14 +248,27 @@ class ModelApiService @Inject constructor(
 
     /** 把 JSON 里常见的反斜杠-u 转义还原成字符，只用于错误文案匹配。 */
     private fun unescapeUnicode(raw: String): String {
-        val backslash = '\\'
-        if (!raw.contains("${backslash}u")) return raw
-        val pattern = Regex("${backslash}u([0-9a-fA-F]{4})")
-        return runCatching {
-            pattern.replace(raw) { m ->
-                m.groupValues[1].toInt(16).toChar().toString()
+        // 注意：不要在这里写 Regex("\\u...")——Android ICU 正则会把 \u 当 Unicode 转义前缀解析，
+        // 后面紧跟 ( 时直接抛 PatternSyntaxException（1.0.60 线上崩溃）。
+        // 用纯字符扫描实现，任何畸形输入都不会抛异常。
+        val marker = "\u005cu"
+        if (!raw.contains(marker)) return raw
+        val sb = StringBuilder(raw.length)
+        var i = 0
+        while (i < raw.length) {
+            if (i + 5 < raw.length && raw[i] == '\u005c' && raw[i + 1] == 'u') {
+                val hex = raw.substring(i + 2, i + 6)
+                val code = hex.toIntOrNull(16)
+                if (code != null) {
+                    sb.append(code.toChar())
+                    i += 6
+                    continue
+                }
             }
-        }.getOrDefault(raw)
+            sb.append(raw[i])
+            i++
+        }
+        return sb.toString()
     }
 
     private suspend fun testModelAttempt(

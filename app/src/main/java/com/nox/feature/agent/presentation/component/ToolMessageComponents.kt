@@ -12,6 +12,19 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image as ComposeImage
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import android.graphics.BitmapFactory
+import com.nox.core.ui.ImageSource
+import com.nox.core.ui.LocalImageViewer
+import com.nox.core.ui.ImageViewerRequest
+import com.nox.feature.workspace.domain.FileAccessProvider
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -188,6 +201,13 @@ internal fun ToolMessageBody(
             }
         }
     }
+    // viewImage 工具：从参数提取图片路径列表，支持直接在卡片里点图查看（原逻辑只能看参数文本）。
+    val viewImagePaths = remember(message.id, message.toolArgs, message.toolName) {
+        if (message.toolName?.equals("viewImage", ignoreCase = true) == true) {
+            extractViewImagePaths(message.toolArgs)
+        } else emptyList()
+    }
+
     val edit = metadata?.edit
     val todoData = metadata?.todo
     val argHint = argumentMetadata?.hint
@@ -195,7 +215,7 @@ internal fun ToolMessageBody(
 
     // 执行中也可折叠/展开（如 bash 刷屏时可收起只看标题行），无论当前是否有输出；无输出时折叠态无内容，但保持可点击与箭头一致
     val hasLiveOutput = !liveOutput.isNullOrBlank()
-    val expandable = streaming || (!running && (metadata == null || argumentMetadata == null ||
+    val expandable = viewImagePaths.isNotEmpty() || streaming || (!running && (metadata == null || argumentMetadata == null ||
         edit != null || metadata?.hasResult == true || argumentMetadata?.hasArgs == true ||
         (todoData != null && todoData.items.isNotEmpty()) || metadata?.webSearch != null))
     // 工具调用一律默认收起（差异卡、待办卡也不例外）：要不要看细节由用户点开，
@@ -306,6 +326,16 @@ internal fun ToolMessageBody(
                 )
                 Spacer(Modifier.width(Spacing.sm))
             }
+            if (viewImagePaths.isNotEmpty()) {
+                Spacer(Modifier.width(Spacing.sm))
+                ViewImageThumbStrip(
+                    paths = viewImagePaths,
+                    maxShown = 3,
+                    compact = true,
+                    fileAccess = LocalAttachmentFileAccess.current
+                )
+                Spacer(Modifier.width(Spacing.xs))
+            }
             if (expandable) {
                 ExpandableChevronIcon(
                     expanded = effectiveExpanded,
@@ -330,6 +360,15 @@ internal fun ToolMessageBody(
                 }
                 val argsFull = preparedArgs
                 Column {
+                    if (viewImagePaths.isNotEmpty()) {
+                        Spacer(Modifier.height(Spacing.sm))
+                        ViewImageThumbStrip(
+                            paths = viewImagePaths,
+                            maxShown = 9,
+                            compact = false,
+                            fileAccess = LocalAttachmentFileAccess.current
+                        )
+                    }
                     if (!argsFull.isNullOrBlank()) {
                         Spacer(Modifier.height(Spacing.sm))
                         ToolSection(label = stringResource(R.string.tool_instruction), content = argsFull)
@@ -403,6 +442,15 @@ internal fun ToolMessageBody(
                         }
                     }
                 } else {
+                    if (viewImagePaths.isNotEmpty()) {
+                        Spacer(Modifier.height(Spacing.sm))
+                        ViewImageThumbStrip(
+                            paths = viewImagePaths,
+                            maxShown = 9,
+                            compact = false,
+                            fileAccess = LocalAttachmentFileAccess.current
+                        )
+                    }
                     if (!argsFull.isNullOrBlank()) {
                         Spacer(Modifier.height(Spacing.sm))
                         ToolSection(label = stringResource(R.string.tool_instruction), content = argsFull)
@@ -1130,3 +1178,158 @@ private fun extractBrowserUrl(toolArgs: String?): String? {
     val url = obj["url"]?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull }
     return url?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
 }
+
+
+/** 从 viewImage 工具参数 JSON 中提取 images 路径列表（兼容单个 path 参数）。 */
+internal fun extractViewImagePaths(argsJson: String?): List<String> {
+    if (argsJson.isNullOrBlank()) return emptyList()
+    return runCatching {
+        val obj = Json.parseToJsonElement(argsJson) as? JsonObject ?: return@runCatching emptyList()
+        val arr = obj["images"] as? JsonArray
+        if (arr != null) {
+            arr.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { s -> s.isNotBlank() } }.distinct()
+        } else {
+            (obj["path"] as? JsonPrimitive)?.contentOrNull?.trim()
+                ?.takeIf { it.isNotBlank() }?.let { listOf(it) } ?: emptyList()
+        }
+    }.getOrDefault(emptyList())
+}
+
+/**
+ * viewImage 工具卡片里的缩略图：解码容器/宿主真实路径，点击调起全屏图片查看器。
+ * 在标题行内使用时必须拦截点击传播，避免触发外层折叠/展开。
+ */
+@Composable
+private fun ViewImageThumbStrip(
+    paths: List<String>,
+    maxShown: Int,
+    compact: Boolean,
+    fileAccess: FileAccessProvider?
+) {
+    val viewer = LocalImageViewer.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        paths.take(maxShown).forEach { path ->
+            ViewImageSingleThumb(
+                path = path,
+                sizeDp = if (compact) 32 else 96,
+                fileAccess = fileAccess,
+                onClick = {
+                    scope.launch {
+                        val resolved = resolveViewImageLocalFile(path, fileAccess)
+                        val sources = buildList {
+                            resolved?.absolutePath?.let { add(ImageSource.LocalFile(it)) }
+                            if (rawForViewer(path).startsWith("/")) {
+                                // 容器内绝对路径交给 ContainerPath（chatImageLoader 用 fileAccess 映射）
+                                add(ImageSource.ContainerPath(path))
+                            }
+                            add(ImageSource.LocalFile(path))
+                        }
+                        viewer.show(
+                            ImageViewerRequest(
+                                sources = sources,
+                                title = path.substringAfterLast('/')
+                            )
+                        )
+                    }
+                }
+            )
+        }
+        if (paths.size > maxShown) {
+            Text(
+                text = "+${paths.size - maxShown}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.semanticColors.subtleText
+            )
+        }
+    }
+}
+
+@Composable
+private fun ViewImageSingleThumb(
+    path: String,
+    sizeDp: Int,
+    fileAccess: FileAccessProvider?,
+    onClick: () -> Unit
+) {
+    var bitmap by remember(path) { mutableStateOf<ImageBitmap?>(null) }
+    var failed by remember(path) { mutableStateOf(false) }
+
+    androidx.compose.runtime.LaunchedEffect(path, fileAccess) {
+        val loaded = withContext(Dispatchers.IO) {
+            val f = resolveViewImageLocalFile(path, fileAccess) ?: return@withContext null
+            runCatching {
+                val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeFile(f.absolutePath, opts)
+                val sample = when {
+                    opts.outWidth > 1600 || opts.outHeight > 1600 -> 4
+                    else -> 2
+                }
+                val opts2 = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+                android.graphics.BitmapFactory.decodeFile(f.absolutePath, opts2)?.asImageBitmap()
+            }.getOrNull()
+        }
+        if (loaded != null) bitmap = loaded else failed = true
+    }
+
+    val bmp = bitmap
+    Box(
+        modifier = Modifier
+            .size(sizeDp.dp)
+            .clip(RoundedCornerShape(if (sizeDp <= 32) 6.dp else Radius.md))
+            .background(MaterialTheme.semanticColors.capsuleSurface)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        when {
+            bmp != null -> ComposeImage(
+                bitmap = bmp,
+                contentDescription = path.substringAfterLast('/'),
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            failed -> androidx.compose.material3.Icon(
+                FeatherIcons.Image,
+                contentDescription = path,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size((sizeDp * 0.5).dp)
+            )
+            else -> androidx.compose.material3.CircularProgressIndicator(
+                modifier = Modifier.size((sizeDp * 0.4).dp),
+                strokeWidth = 1.5.dp
+            )
+        }
+    }
+}
+
+private fun rawForViewer(path: String): String = path.trim().trim('"')
+
+/** 解析 viewImage 的图片路径为宿主可读的 File（支持 ~/ 展开、PRoot 容器路径与原始路径回退）。 */
+private suspend fun resolveViewImageLocalFile(path: String, fileAccess: FileAccessProvider?): java.io.File? =
+    withContext(Dispatchers.IO) {
+        val raw = path.trim().trim('"').trim('\u0027')
+        val candidates = LinkedHashSet<String>()
+        candidates.add(raw)
+        if (raw.startsWith("~/")) candidates.add("/root/" + raw.removePrefix("~/"))
+        if (raw.startsWith("/root/workspace/")) candidates.add("~/workspace/" + raw.removePrefix("/root/workspace/"))
+
+        // 1) 若路径本身直接指向宿主上可读的普通文件，优先直接用（用户外部目录工作区、已传文件）
+        for (c in candidates) {
+            val f = java.io.File(c)
+            if (f.isFile && f.canRead() && f.length() > 0L) return@withContext f
+        }
+        // 2) 容器路径走 fileAccess（内部经 WorkspacePathMapper 映射 PRoot rootfs / 工作区）
+        fileAccess?.let { fa ->
+            for (c in candidates) {
+                runCatching {
+                    val f = fa.copyToLocal(c)
+                    if (f.isFile && f.length() > 0L) return@withContext f
+                }
+            }
+        }
+        null
+    }
